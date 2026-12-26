@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frontier Route"
+  short_description: "结合本机模型、分任务评测与剩余额度，为 Orca 编排选择执行组合"
+  default_prompt: "使用 $frontier-route 为当前 Orca 任务制定一批可执行的分派建议。"

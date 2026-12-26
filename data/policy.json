@@ -1,0 +1,15 @@
+{
+  "reserve": 5,
+  "workerBuffer": 5,
+  "thresholds": {
+    "general": [40, 54],
+    "code": [32, 40],
+    "terminal": [55, 60],
+    "reasoning": [40, 63]
+  },
+  "qualityRatio": [90, 98],
+  "preferences": {},
+  "budgets": {},
+  "aliases": {},
+  "bindings": {}
+}

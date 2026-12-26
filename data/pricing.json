@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "date": "2026-12-26",
+  "source": "Public subscription fees and measured weekly API-equivalent benchmarks (calibrated locally via codexbar cost + quota windows when available)",
+  "plans": {
+    "codex": {
+      "label": "OpenAI Codex",
+      "defaultTier": "pro",
+      "tiers": {
+        "free": {
+          "label": "ChatGPT Free ($0)",
+          "monthlyUSD": 0,
+          "weeklyApiEquivUSD": 25
+        },
+        "go": {
+          "label": "ChatGPT Go ($8)",
+          "monthlyUSD": 8,
+          "weeklyApiEquivUSD": 80
+        },
+        "plus": {
+          "label": "ChatGPT Plus ($20)",
+          "monthlyUSD": 20,
+          "weeklyApiEquivUSD": 280
+        },
+        "team": {
+          "label": "ChatGPT Business ($30)",
+          "monthlyUSD": 30,
+          "weeklyApiEquivUSD": 420
+        },
+        "pro-100": {
+          "label": "ChatGPT Pro ($100)",
+          "monthlyUSD": 100,
+          "weeklyApiEquivUSD": 1100
+        },
+        "pro": {
+          "label": "ChatGPT Pro ($200)",
+          "monthlyUSD": 200,
+          "weeklyApiEquivUSD": 2227
+        },
+        "pro-500": {
+          "label": "ChatGPT Pro ($500)",
+          "monthlyUSD": 500,
+          "weeklyApiEquivUSD": 5500
+        }
+      },
+      "modelMultipliers": {
+        "GPT-6.3 Astra": 1,
+        "GPT-6.2 Sol": 1,
+        "GPT-6.1 Terra": 1,
+        "GPT-6 Luna": 0.8
+      }
+    },
+    "claude": {
+      "label": "Anthropic Claude",
+      "defaultTier": "max-5x",
+      "tiers": {
+        "pro": {
+          "label": "Claude Pro ($20)",
+          "monthlyUSD": 20,
+          "weeklyApiEquivUSD": 240
+        },
+        "max-5x": {
+          "label": "Claude Max 5x ($100)",
+          "monthlyUSD": 100,
+          "weeklyApiEquivUSD": 1167
+        },
+        "ultra": {
+          "label": "Claude Ultra / Max 20x ($200)",
+          "monthlyUSD": 200,
+          "weeklyApiEquivUSD": 2334
+        }
+      },
+      "modelMultipliers": {
+        "Claude Fable 5.2": 1.4,
+        "Claude Opus 5.6": 1.25,
+        "Claude Sonnet 5.6": 1,
+        "Claude Haiku 5.5": 0.85
+      }
+    },
+    "antigravity:gemini": {
+      "label": "Antigravity · Gemini",
+      "defaultTier": "ai-pro",
+      "tiers": {
+        "free": {
+          "label": "Antigravity Free ($0)",
+          "monthlyUSD": 0,
+          "weeklyApiEquivUSD": 60
+        },
+        "ai-pro": {
+          "label": "Google AI Pro ($20)",
+          "monthlyUSD": 19.99,
+          "weeklyApiEquivUSD": 300
+        },
+        "ai-ultra-5x": {
+          "label": "Google AI Ultra 5x ($100)",
+          "monthlyUSD": 99.99,
+          "weeklyApiEquivUSD": 1118
+        },
+        "ai-ultra": {
+          "label": "Google AI Ultra ($200)",
+          "monthlyUSD": 199.99,
+          "weeklyApiEquivUSD": 2236
+        }
+      },
+      "modelMultipliers": {
+        "Gemini 4 Carbon": 1,
+        "Gemini 4 Neon": 1,
+        "Gemini Helium": 0.9,
+        "Gemini 4 Hydrogen": 0.85
+      }
+    },
+    "antigravity:3p": {
+      "label": "Antigravity · 第三方",
+      "defaultTier": "ai-pro",
+      "tiers": {
+        "free": {
+          "label": "Antigravity Free ($0)",
+          "monthlyUSD": 0,
+          "weeklyApiEquivUSD": 20
+        },
+        "ai-pro": {
+          "label": "Google AI Pro ($20)",
+          "monthlyUSD": 19.99,
+          "weeklyApiEquivUSD": 120
+        },
+        "ai-ultra-5x": {
+          "label": "Google AI Ultra 5x ($100)",
+          "monthlyUSD": 99.99,
+          "weeklyApiEquivUSD": 550
+        },
+        "ai-ultra": {
+          "label": "Google AI Ultra ($200)",
+          "monthlyUSD": 199.99,
+          "weeklyApiEquivUSD": 1100
+        }
+      },
+      "modelMultipliers": {}
+    },
+    "minimax": {
+      "label": "MiniMax Coding",
+      "defaultTier": "coding-pro",
+      "tiers": {
+        "coding-lite": {
+          "label": "MiniMax Coding Lite ($10)",
+          "monthlyUSD": 10,
+          "weeklyApiEquivUSD": 120
+        },
+        "coding-pro": {
+          "label": "MiniMax Coding Pro ($20)",
+          "monthlyUSD": 20,
+          "weeklyApiEquivUSD": 300
+        },
+        "coding-max": {
+          "label": "MiniMax Coding Max ($50)",
+          "monthlyUSD": 50,
+          "weeklyApiEquivUSD": 900
+        }
+      },
+      "modelMultipliers": {}
+    }
+  }
+}

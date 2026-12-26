@@ -1,0 +1,224 @@
+{
+  "now": "2026-01-01T12:00:00+08:00",
+  "rows": [
+    {
+      "name": "codex-session-weekly",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "session",
+              "remainingPercent": 20,
+              "resetAt": "2026-01-01T13:00:00+08:00"
+            },
+            {
+              "kind": "weekly",
+              "remainingPercent": 80,
+              "resetAt": "2026-01-05T12:00:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "ok",
+      "score": 27
+    },
+    {
+      "name": "codex-weekly-only",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "weekly",
+              "remainingPercent": 100,
+              "resetAt": "2026-01-08T10:51:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "ok",
+      "score": 85.18
+    },
+    {
+      "name": "antigravity-gemini-pair",
+      "providers": [
+        {
+          "id": "antigravity",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "antigravity-quota-summary-gemini-5h",
+              "remainingPercent": 100,
+              "resetAt": "2026-01-01T17:00:00+08:00"
+            },
+            {
+              "kind": "antigravity-quota-summary-gemini-weekly",
+              "remainingPercent": 96.7,
+              "resetAt": "2026-01-03T18:51:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "antigravity",
+      "status": "ok",
+      "score": 82.72
+    },
+    {
+      "name": "antigravity-3p-only",
+      "providers": [
+        {
+          "id": "antigravity",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "antigravity-quota-summary-3p-5h",
+              "remainingPercent": 100,
+              "resetAt": null,
+              "idle": true,
+              "label": "synthetic"
+            },
+            {
+              "kind": "antigravity-quota-summary-3p-weekly",
+              "remainingPercent": 100,
+              "resetAt": null,
+              "idle": true,
+              "label": "synthetic"
+            }
+          ]
+        }
+      ],
+      "agent": "antigravity",
+      "status": "unknown",
+      "score": null
+    },
+    {
+      "name": "provider-error-row",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "error": {
+            "kind": "provider",
+            "code": "synthetic",
+            "message": "synthetic"
+          },
+          "windows": []
+        }
+      ],
+      "agent": "codex",
+      "status": "unknown",
+      "score": null
+    },
+    {
+      "name": "stale-updated",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T11:49:00+08:00",
+          "windows": [
+            {
+              "kind": "weekly",
+              "remainingPercent": 50,
+              "resetAt": "2026-01-01T13:00:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "unknown",
+      "score": null
+    },
+    {
+      "name": "invalid-window-values",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "session",
+              "remainingPercent": 101,
+              "resetAt": "2026-01-01T13:00:00+08:00"
+            },
+            {
+              "kind": "weekly",
+              "remainingPercent": true,
+              "resetAt": "2026-01-01T17:00:00+08:00"
+            },
+            {
+              "kind": "daily",
+              "remainingPercent": 50,
+              "resetAt": "2026-01-01T13:00:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "unknown",
+      "score": null
+    },
+    {
+      "name": "unknown-plus-zero",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "session",
+              "remainingPercent": 101,
+              "resetAt": "2026-01-01T13:00:00+08:00"
+            },
+            {
+              "kind": "weekly",
+              "remainingPercent": 0,
+              "resetAt": "2026-01-01T17:00:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "empty",
+      "score": 0
+    },
+    {
+      "name": "past-reset",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            {
+              "kind": "session",
+              "remainingPercent": 50,
+              "resetAt": "2026-01-01T11:00:00+08:00"
+            }
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "unknown",
+      "score": null
+    },
+    {
+      "name": "window-not-object",
+      "providers": [
+        {
+          "id": "codex",
+          "updatedAt": "2026-01-01T12:00:00+08:00",
+          "windows": [
+            "session"
+          ]
+        }
+      ],
+      "agent": "codex",
+      "status": "unknown",
+      "score": null
+    }
+  ]
+}
