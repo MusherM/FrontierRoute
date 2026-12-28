@@ -3,8 +3,35 @@
   "manifestVersion": 2,
   "id": "frontier-route",
   "name": "Frontier Route",
-  "version": "0.4.4",
-  "description": "Plot a fixed user-side Pareto frontier for local Orca orchestration, route easy/medium/hard tasks in strict order, persist project picks to .frontier-route.json, and balance weekly subscription cycles.",
+  "version": "0.5.0",
+  "description": "Choose a model for each coding task by comparing cost, benchmark scores and remaining quota. Pin models per project or use spare subscription quota before it resets.",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Frontier Route maps easy, medium and hard tasks to three stops along a mountain trail."
+  },
+  "screenshots": [
+    {
+      "path": "assets/frontier.png",
+      "alt": "A chart in the Orca sidebar plots benchmark scores against estimated cost and marks three recommended models.",
+      "caption": "See how much a higher benchmark score costs across the models available to you."
+    },
+    {
+      "path": "assets/tiers.png",
+      "alt": "The project pins GPT-6.3 Astra for medium tasks. Easy and hard tasks keep their automatic recommendations.",
+      "caption": "Save a model and reasoning effort for any difficulty level in the current project."
+    },
+    {
+      "path": "assets/quota.png",
+      "alt": "A medium task switches to Gemini 4 Neon on a subscription with 86% of its weekly quota left and two days until reset.",
+      "caption": "See which subscription will handle the next task and why it was chosen."
+    },
+    {
+      "path": "assets/batch.png",
+      "alt": "The CLI reads three tasks from standard input and lists the selected models in input order.",
+      "caption": "Preview up to 32 tasks in one CLI call before starting any agents."
+    }
+  ],
   "author": {
     "name": "MusherM",
     "url": "https://github.com/MusherM"
@@ -33,7 +60,11 @@
       {
         "id": "frontier-route",
         "title": "Frontier Route",
-        "icon": "branch",
+        "icon": {
+          "path": "M10 79 L38 30 Q41 25 45 31 L51 42 L30 79 Z M39 79 L67 30 Q70 25 74 31 L80 42 L59 79 Z M69 69 A11 11 0 1 0 91 69 A11 11 0 1 0 69 69 Z",
+          "viewBox": "0 0 100 100",
+          "mode": "fill"
+        },
         "entry": "panel/index.html",
         "ui": "html"
       }

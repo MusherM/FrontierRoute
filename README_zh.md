@@ -1,25 +1,103 @@
-# Frontier Route
+# ![Frontier Route](assets/cover.png)
 
-English [README.md](README.md)
+English [README.md](README.md) · [在 Orca 商店安装](https://orca.dev/plugins/musherm/frontierroute) · [批量试排](#试排) · [升级](#升级)
 
-Frontier Route 在本机 Orca 分派任务前选择执行工具、完整模型 ID 和思考档位。侧栏按无限额度、订阅折算价和按量 API 价格绘制帕累托前沿。协调器通过 [`$frontier-route` 技能](skills/frontier-route/SKILL.md)调用 CLI，每批最多试排 32 项任务，得到原生 `worker-start` 参数。
+Frontier Route 为本机 Orca 任务选择模型和思考档位。你可以对比模型评分与预估费用，按项目指定常用模型，还能优先使用快重置的订阅额度。
 
-[安装技能与侧栏](#安装) · [从标准输入试排](#试排) · [了解周期余量调度](#周期余量调度会在什么时候换模型)
+## 安装
 
-## 从侧栏查看前沿图和配置三档模型
+从 Orca 商店安装，或运行下方命令。需要 Orca 1.4.276 或更高版本、本机 Orca CLI，以及 `PATH` 中的 Node.js 22 或更高版本。[CodexBar](https://github.com/steipete/CodexBar) 为可选项。
 
-侧栏首页为每个基准（`综合 / 代码 / 终端 / 推理`）绘制**一条固定的用户侧帕累托前沿**，确保模型位置在用户心中保持稳定认知。存在无限额度路线时，左侧划出独立的 `$0 无限` 区间，通过断轴与右侧对数美元轴相连。图右上角的二级菜单可切换两种静态价格口径，并在菜单内通过 `?` 悬停查看折算公式与实时系数：
+```sh
+orca plugin install musherm.frontier-route --catalog community
+```
 
-- **套餐折算**（`effective`，默认）：`unlimited` 路线按 `$0` 计算；订阅池按「套餐周费 ÷ 周等效 API 容量 × 模型倍率」折算；按量 API 预算默认按 `100%`（或自定义折扣）计算。点位坐标稳定不变。
-- **API 原价**（`api`）：直接展示官方评测的任务总 API 标价，便于对照原始帕累托图。
+1. 核对受信任的 worker、侧栏和工作区读取权限。如果 CLI 提示需要授权，执行它返回的完整 `--approve` 命令。
+2. 在右侧栏打开 **Frontier Route**，选择「接入」。在 macOS 或 Linux 终端运行页面显示的命令，链接 [`$frontier-route` 技能](skills/frontier-route/SKILL.md)。
+3. 在目标项目打开新的协调器会话，发送下面的请求。
 
-**严格有序的三档路由（`简单 ≤ 中等 ≤ 困难`）+ 图上点选落盘到项目**：
-- 前沿自动抽出至多 3 个代表点，一对一映射到三档任务难度并在图上标出 **`简 / 中 / 难`** 徽章：
-  - **简单（`easy`）→ 经济档**（优先 `$0` 无限与低折算成本）
-  - **中等（`medium`，兼容 `routine`）→ 均衡档**（高性价比拐点）
-  - **困难（`hard`）→ 高分档**（可用最高能力）
-- 悬停图上任意点会在鼠标附近浮现 `模型名 · 思考强度`。
-- 点选调整三档时，前端交互、worker 写入与路由器三重保证费用与得分均满足 **`简单 ≤ 中等 ≤ 困难`**（允许相邻档位合点，禁止任何倒挂，超出范围的点自动变暗且不可点选）。先选中 **简单 / 中等 / 困难** 卡片再点选图中合法圆点，配置原子写入当前项目根目录的 **`.frontier-route.json`**；每档均可随时「重置」或「全部恢复自动」。
+> 使用 `$frontier-route` 试排一项中等难度的代码任务，只返回分派建议。
+
+<details>
+<summary>从 GitHub 安装，或只使用 Skill 和 CLI</summary>
+
+要从 GitHub 安装最新版本标签对应的侧栏插件，运行下方命令，再按上面的步骤授权并链接技能。
+
+```sh
+orca plugin install MusherM/FrontierRoute
+```
+
+只使用 Skill 和 CLI 时，在 macOS 或 Linux 终端运行这组命令。已有同名技能时，请先核对链接目标。
+
+```sh
+git clone https://github.com/MusherM/FrontierRoute.git
+cd FrontierRoute
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/frontier-route" "$HOME/.agents/skills/"
+```
+
+保留完整的克隆目录，技能会从中加载 CLI。需要从这份克隆安装侧栏时，在仓库根目录运行以下命令。
+
+```sh
+orca plugin inspect .
+orca plugin install .
+```
+
+</details>
+
+### 升级
+
+**v0.5.0 用 Skill 和 CLI 替换了 v0.4.4 的 MCP 工具。** 项目档位、本机价格和额度策略继续沿用。升级前可在旧版的「接入」页断开连接，新版会忽略旧登记。
+
+已从 GitHub 安装的用户可运行以下命令。
+
+```sh
+orca plugin update musherm.frontier-route
+```
+
+打开「接入」页链接技能。如果 `~/.agents/skills/frontier-route` 仍指向旧版安装目录，请按页面显示的路径更新链接，再打开新的协调器会话。
+
+从 MCP 工具 `frontier_plan` 迁移时，直接把 `jobs` 数组传给 [`batch`](#试排)，去掉外层对象。已有的 `batch --file` 命令可以继续使用。
+
+## 为项目选择模型
+
+打开**试排**页，选择综合、代码、终端或推理基准。悬停在图上任意一点，查看模型名和思考档位。沿着帕累托前沿，可以看到多花多少费用能换来多少评分提升。
+
+| 比较费用与评分 | 为项目指定各档模型 |
+| --- | --- |
+| ![帕累托前沿上的模型费用与评测分](assets/frontier.png) | ![项目指定的简单、中等和困难三档模型](assets/tiers.png) |
+
+图上最多标出三个推荐点。**简单**档优先考虑 `$0` 无限额度和低费用模型，**中等**档兼顾评分与费用，**困难**档优先选可用模型中评分最高的一个。
+
+先选择档位卡片，再点图上的可选圆点。侧栏会把选择写入项目根目录的 **`.frontier-route.json`**，CLI 自动读取。可以单独重置一档，也可以全部恢复自动。使用 Pi 等网关时，先到**额度**页绑定额度来源。
+
+<details>
+<summary>查看价格口径和档位顺序</summary>
+
+在同一价格口径下，每个基准对应一条固定前沿。图左侧单独展示 `$0` 路线，右侧采用美元对数轴。图表菜单可以切换价格口径，悬停在帮助按钮上可查看公式和实时系数。
+
+- **套餐折算**（`effective`，默认）下，无限额度路线默认按 `$0` 计算。订阅的折算系数为 `套餐周费 ÷ 周等效 API 容量 × 模型倍率`。按量 API 采用官方标价或自定义折扣。
+- **API 原价**（`api`）按官方公布的单题或整套评测 API 费用展示。
+
+图表、worker 和路由器都会校验费用与得分，保证两者都满足 `简单 ≤ 中等 ≤ 困难`。相邻档位可以选同一点，超出范围的点会变暗。worker 以原子方式保存配置。
+
+</details>
+
+## 试排
+
+链接技能后，在任意目标项目目录运行这组命令。它会试排两项任务，只输出分派建议。
+
+```sh
+cli="$HOME/.agents/skills/frontier-route/scripts/cli.mjs"
+printf '%s\n' '[{"level":"medium","bench":"code"},{"level":"hard","bench":"terminal"}]' |
+  node "$cli" batch
+```
+
+| 查看任务实际使用的订阅 | 在终端核对批量试排结果 |
+| --- | --- |
+| ![任务改用临近重置且额度充足的另一份订阅](assets/quota.png) | ![CLI 按任务顺序输出批量试排结果](assets/batch.png) |
+
+按输入顺序查看 `plans`。决策为 `worker` 时，`route` 包含执行工具、完整模型 ID 和思考档位，`args` 给出原生启动参数。`direct` 由协调器完成，`hold` 保留要求并暂缓分派。输入格式和退出码见 [CLI 参考](#cli-参考)。
 
 ## 周期余量调度会在什么时候换模型？
 
@@ -75,42 +153,7 @@ Codex 的新一周刚开始，98% 要用将近 7 天。Antigravity 只剩 2 天�
 
 </details>
 
-## 安装
-
-需要 Orca 1.4.276 或更高版本、本机 Orca CLI，以及系统 PATH 中的 Node.js 22 或更高版本。可选安装 [CodexBar](https://github.com/steipete/CodexBar)（未安装时自动回退到内置 `pricing.json` 套餐先验并给出提示）。
-
-**只使用 Skill 和 CLI** 时，克隆仓库后直接执行下方的技能链接命令即可。需要图表和可视化配置时，再安装 Orca 侧栏插件。
-
-```sh
-# 直接从 GitHub 安装（自动锁定最新 vX.Y.Z 标签）
-orca plugin install MusherM/FrontierRoute
-
-# 上架社区目录后也可按社区插件 ID 安装
-orca plugin install musherm.frontier-route --catalog community
-
-# 或从本地克隆安装
-git clone https://github.com/MusherM/FrontierRoute.git
-cd FrontierRoute
-orca plugin inspect .
-orca plugin install .
-```
-
-1. 核对受信任的 worker、侧栏和工作区读取权限，执行 Orca 返回的 `--approve` 命令。
-2. 打开右侧栏 **Frontier Route** 的 **接入** 页，运行其中的技能链接命令。使用本地克隆时，也可以在仓库根目录运行下方命令（macOS / Linux）。
-3. 在目标项目打开新的协调器会话，输入「使用 $frontier-route 试排一项中等难度的代码任务，只返回分派建议」。
-
-```sh
-mkdir -p "$HOME/.agents/skills"
-ln -s "$PWD/skills/frontier-route" "$HOME/.agents/skills/"
-```
-
-保留完整插件目录，技能入口会加载同一份 CLI。已有同名技能时先核对链接目标，安装路径变化后需更新链接。链接完成后，可以在任意目标项目中直接试排。
-
-```sh
-printf '%s\n' '[{"level":"medium","bench":"code"}]' | node "$HOME/.agents/skills/frontier-route/scripts/cli.mjs" batch
-```
-
-## 试排
+## CLI 参考
 
 以下命令从插件根目录运行。可用 `--project` 指向要试排的项目。
 
@@ -126,33 +169,63 @@ printf '%s\n' '实现一个简单的接口' | node cli.mjs plan --spec-file - --
 node cli.mjs batch --file jobs.json
 ```
 
-`--level` 可选 `easy`、`medium`（兼容 `routine`）、`hard` 或 `direct`。`--project PATH` 指定要读取 `.frontier-route.json` 的项目目录（默认从当前目录向上查找）。`--cost-view` 可选 `effective`（默认）、`scarcity` 或 `api`。`--generic` 只用随插件发布的默认值。`--config PATH` 用指定 JSON 替代个人配置。`--source both` 默认结合 Orca 与 CodexBar，`orca` 只用本机 Orca 数据，`codexbar` 显式读取 CodexBar 报告的系统账号。`node cli.mjs calibrate --reset [--pool codex]` 可清除本机校准缓存。
+| 选项 | 用法 |
+| --- | --- |
+| `--level` | 可选 `easy`、`medium`（兼容 `routine`）、`hard` 或 `direct`。 |
+| `--bench` | 可选 `general`、`code`、`terminal` 或 `reasoning`。 |
+| `--project PATH` | 指定项目根目录。默认从当前目录向上查找 `.frontier-route.json`。 |
+| `--cost-view` | 可选 `effective`（默认）、`scarcity` 或 `api`。 |
+| `--generic` | 只用随插件发布的默认值。 |
+| `--config PATH` | 用指定 JSON 替代个人配置。 |
+| `--source` | `both`（默认）结合 Orca 与 CodexBar。`orca` 只用本机 Orca 数据。`codexbar` 读取 CodexBar 报告的系统账号。 |
+
+使用 `node cli.mjs calibrate --reset [--pool codex]` 可清除本机校准缓存。
 
 `batch` 默认从 stdin 读取一个 JSON 数组，也可显式传 `--stdin` 或 `--file -`。使用 `--file jobs.json` 时读取同样格式的文件。每批 1 至 32 项，最多 128 KiB，每项必填 `level` 和 `bench`。
 
 ```sh
-printf '%s\n' '[{"level":"easy","bench":"general"},{"level":"medium","bench":"terminal","exclude":["claude"]},{"level":"hard","bench":"code","agent":"codex"},{"level":"direct","bench":"general"}]' | node cli.mjs batch
+node cli.mjs batch <<'JSON'
+[
+  {"level":"easy","bench":"general"},
+  {"level":"medium","bench":"terminal","exclude":["claude"]},
+  {"level":"hard","bench":"code","agent":"codex"},
+  {"level":"direct","bench":"general"}
+]
+JSON
 ```
 
 结果按输入顺序写入 stdout 的 `plans` 数组。退出码 0 表示完成，2 表示有暂缓项，仍可读取所有决策。退出码 1 时检查 stderr 的错误信息。
 
-- `direct` 由协调器完成；`hold` 保留要求并暂缓；`worker` 的 `args` 需逐项传入 `orca orchestration worker-start`，任务和工作区由协调器指定。
-- `agent`、`model`、`effort` 锁定指定条件；需要特定网关时传完整 ID；`exclude` 排除指定 agent；`minScore` 要求有同档实测数据。
+- 决策为 `worker` 时，将 `args` 逐项传入 `orca orchestration worker-start`，任务和工作区由协调器指定。
+- `agent`、`model`、`effort` 锁定指定条件，需要特定网关时传完整 ID。`exclude` 排除指定 agent。`minScore` 要求有同档实测数据。
 - `plan` 和 `start` 都接受 `--spec-file task.md` 或 `--spec-file -`（从 stdin 读取任务正文，最多 256 KiB），显式指定的难度和类型优先。仅 `start` 在决策为 `worker` 时启动本机当前工作树的 worker，正文经 stdin 原样发送一次。
 
 ## 订阅额度、实际折算与本机校准
 
 原生 Codex 和 Claude Code 使用各自订阅窗口。Antigravity 分开计算 Gemini 与第三方模型。Claude 模型专属窗口与共享窗口同时生效。每条路线采用最紧窗口。订阅快照在 10 分钟后或重置时过期。
 
-Pi 等 API 网关默认处于待绑定状态，在 **额度** 页绑定后才参与自动分派。匹配优先级为完整 `agent/model`、最长 `agent/provider/*` 前缀、`agent`、原生推断。没有用量查询接口的按量/折扣 API 或免费不限量路径均可绑定为 `unlimited`（不限额 / 无用量监控）：默认按 `0%`（`$0`）计价，也可直接在 **额度** 页按 `agent`、网关前缀或单个模型自定义相对官方 API 标价的比例（如 `100%` 官方原价、`30%` 三折中转、`0%` 免费，写入 `pricing.scopes`），无需额外捏造会过期的手动预算。
+Pi 等 API 网关需要先在**额度**页绑定额度来源，才能参与自动分派。匹配优先级从高到低依次为以下四项。
 
-订阅实际折算价采用三级混合校准体系：
+1. 完整 `agent/model`
+2. 最长的 `agent/provider/*` 前缀
+3. agent ID
+4. 原生推断
 
-1. **本机用量自校准（安装 CodexBar 时自动启用）**：在内存中读取 `codexbar cost --days 7 --format json` 的脱敏日汇总花费（自动丢弃项目路径与会话细节），结合同周窗口的已用百分比增量写入 `~/.config/frontier-route/calibration.json`，反推实际周等效 API 容量并与套餐先验做 Bayesian 平滑融合。既避免低消耗时的抖动，又能在厂商暗调限额或本地缓存命中率变化时自动跟进。
-2. **内置与可更新套餐先验（[data/pricing.json](data/pricing.json)）**：内置 Codex、Claude、Antigravity（Gemini 与第三方分池）、MiniMax 各档月费、周等效 API 先验和模型消耗倍率。插件会自动从 `orca account list` 与 CodexBar 识别订阅等级（如 Codex `pro`/`plus`）。**未安装 CodexBar 时自动回退到 `pricing.json` 并在侧栏给出提示，不阻塞路由。**
-3. **用户显式覆写（`policy.json` / 侧栏「额度」页）**：可手选订阅等级、改月费、自定义周等效容量或直接填写折算比例（例如公司报销的有限订阅设为 `0%`，折扣 API 网关设为 `30%`），以及自定义范围折扣与模型倍率。
+没有用量上限或用量查询接口的路线可绑定为 `unlimited`，默认折算为 `$0`。在**额度**页可按 agent、网关前缀或单个模型设置相对 API 标价的比例。例如官方原价填 `100%`，三折中转填 `30%`，免费路线填 `0%`。侧栏会将这些比例保存到 `pricing.scopes`。
 
-包含无限网关、共享 API 预算与订阅价格覆写的示例配置：
+<details>
+<summary>查看如何根据本机用量校准订阅价格</summary>
+
+1. **内置估算。** [data/pricing.json](data/pricing.json) 包含 Codex、Claude、Antigravity（Gemini 与第三方模型分开计算）、MiniMax 各档月费、周等效 API 容量估算和模型消耗倍率。插件通过 `orca account list` 与 CodexBar 识别订阅等级，如 Codex `pro` 或 `plus`。没有 CodexBar 时采用内置估算，并在侧栏提示。
+2. **本机校准。** 安装 CodexBar 后，插件从 `codexbar cost --days 7 --format json` 读取每日等效 API 花费，在内存中丢弃项目路径与会话细节。用量记录结合当周已用额度占比的变化写入 `~/.config/frontier-route/calibration.json`。贝叶斯平滑将本机观测与内置估算结合，减少用量较小时的波动，并跟踪缓存命中率或服务商限额的持续变化。
+3. **手动调整。** 在**额度**页和 `policy.json` 中，可以调整订阅等级、月费、周等效容量和折算比例。例如公司报销的订阅可设为 `0%`，三折网关可设为 `30%`。策略文件还支持设置模型倍率。
+
+</details>
+
+<details>
+<summary>配置共享 API 预算、余额来源和价格覆写</summary>
+
+这份 `policy.json` 示例包含无限网关、共享 API 预算与自定义订阅价格。
 
 ```json
 {
@@ -173,7 +246,7 @@ Pi 等 API 网关默认处于待绑定状态，在 **额度** 页绑定后才参
 }
 ```
 
-已有账单工具可在策略文件旁原子写入 `balances.json`：
+本机账单工具可在 `policy.json` 旁原子更新 `balances.json`。每次更新时，将 `updatedAt` 设为本次读取时间。
 
 ```json
 {"version":1,"balances":{"team":{"unit":"USD","remaining":25,"updatedAt":"2026-12-01T10:00:00Z"}}}
@@ -181,22 +254,24 @@ Pi 等 API 网关默认处于待绑定状态，在 **额度** 页绑定后才参
 
 | `feed` | 读取方式 |
 |---|---|
-| `manual` | 在侧栏更新剩余量；手写 JSON 提供 `remaining`、`updatedAt` 及可选 `resetAt`。 |
+| `manual` | 在侧栏更新剩余量。手写 JSON 提供 `remaining`、`updatedAt` 及可选 `resetAt`。 |
 | `file` | 读取 `balances.json` 中的同名余额。 |
 | `orca:deepseek` | 读取显式绑定的 DeepSeek 账号预付余额（`USD` 或 `CNY`）。 |
 | `codexbar:provider-id` | 仅当 CodexBar 返回唯一匹配供应商且单位完全一致时读取 `credits.remaining`。 |
 
 单位支持 `USD`、`CNY`、`credits`、`requests` 和 `tokens`。默认保留线 5%。每个订阅任务同批预留 5 个百分点，API 预算每项预留 `100 × perJob / limit` 个百分点。
 
+</details>
+
 ## 选模规则
 
 1. 读取本机 `agent installed` 与 `agent models`，将 ID 末段与 [data/bench.json](data/bench.json) 严格匹配，保留完整启动 ID。核实后的别名可在 `aliases` 中映射。
 2. 按当前价格口径计算每条路线的 `effectiveCost` 与 `scarcityCost`，并校验可用额度。
-3. 同模型同档优先专用 harness（GPT 配 Codex、Claude 配 Claude Code、DeepSeek 配 DeepSeek Harness、Gemini 配 Antigravity）：原生路线使用订阅/无限且有余量或价格接近时优先原生；原生缺额度时由有独立额度的网关接替；原生走按量 API 预算而网关严格更便宜（如 `$0` 无限）时允许网关参与竞争。
-4. 过滤得分 `>= floor` 的可用路线并重算二维 `(费用, 得分)` 帕累托前沿。`$0` 无限模型居最左侧并支配所有得分 ≤ 它的付费模型。至多保留三组代表点：经济（含 `$0`）、均衡（达到 `qualityRatio` 的最低成本点或 `log1p` 对数费用增益最大拐点）和高分。
+3. 同模型同档优先专用 harness，即 GPT 配 Codex、Claude 配 Claude Code、DeepSeek 配 DeepSeek Harness、Gemini 配 Antigravity。原生路线使用订阅/无限且有余量或价格接近时优先原生。原生缺额度时由有独立额度的网关接替。原生走按量 API 预算而网关严格更便宜（如 `$0` 无限）时允许网关参与竞争。
+4. 过滤得分 `>= floor` 的可用路线并重算二维 `(费用, 得分)` 帕累托前沿。`$0` 无限模型居最左侧并支配所有得分 ≤ 它的付费模型。至多保留三组代表点，分别是经济（含 `$0`）、均衡（达到 `qualityRatio` 的最低成本点或 `log1p` 对数费用增益最大拐点）和高分。
 5. 按费用与得分均满足 `简单 ≤ 中等 ≤ 困难` 的顺序确定图上三档。优先使用 `.frontier-route.json` 的有效指定项，不可用时在相邻档位范围内回退。最后按上文的周期余量调度规则确定本次启动参数。
 
-| `bench` | Reference | API 单位 |
+| `bench` | 基准 | API 单位 |
 |---|---|---|
 | `general` | AA v5.1 | USD/task |
 | `code` | FrontierCode-AA 2.0 | USD/suite |

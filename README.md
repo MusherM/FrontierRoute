@@ -1,25 +1,103 @@
-# Frontier Route
+# ![Frontier Route](assets/cover.png)
 
-中文：[README_zh.md](README_zh.md)
+中文：[README_zh.md](README_zh.md) · [Install in Orca](https://orca.dev/plugins/musherm/frontierroute) · [Try a batch](#try-it) · [Upgrade](#upgrade)
 
-Frontier Route chooses a harness, exact model ID and reasoning effort before dispatching workers in local Orca projects. The sidebar plots the Pareto frontier using unlimited routes, effective subscription costs and metered API prices. The coordinator uses the [`$frontier-route` skill](skills/frontier-route/SKILL.md) to call the CLI and get native `worker-start` arguments for up to 32 jobs per batch.
+Frontier Route helps you choose a model and reasoning effort for each local Orca task. Compare benchmark scores with estimated costs, pin choices per project, and use spare subscription quota before it resets.
 
-[Install the skill and sidebar](#install) · [Plan from stdin](#try-it) · [Understand cycle-aware scheduling](#when-does-cycle-aware-scheduling-switch-models)
+## Install
 
-## Inspect the frontier & configure three-tier routing
+Use the Orca store or run the command below. You’ll need Orca 1.4.276+, the local Orca CLI and Node.js 22+ on your `PATH`. [CodexBar](https://github.com/steipete/CodexBar) is optional.
 
-Each benchmark (`综合 / 代码 / 终端 / 推理`) displays **one fixed user-side Pareto frontier** so model positions stay predictable across sessions. Use the secondary menu in the chart header to switch between the two static cost views, with an inline `?` hover tooltip showing the exact conversion formula and live pool multipliers:
+```sh
+orca plugin install musherm.frontier-route --catalog community
+```
 
-- **套餐折算** (`effective`, default): `$0` for `unlimited` routes, amortized plan cost (`weekly plan fee / weekly API-equivalent capacity × model multiplier`) for subscriptions, and `100%` (or custom discount) of API list price for pay-as-you-go API budgets.
-- **API 原价** (`api`): official benchmark task API cost for direct comparison against published Pareto curves.
+1. Review the trusted worker, sidebar and workspace read access. If the CLI asks for approval, run the exact `--approve` command it prints.
+2. Open **Frontier Route** and select **接入** in the right sidebar. On macOS or Linux, run the displayed command to link the [`$frontier-route` skill](skills/frontier-route/SKILL.md).
+3. Open a new coordinator session in the project you want to use and try this prompt.
 
-**Strictly ordered three-tier routing (`easy ≤ medium ≤ hard`) + interactive project overrides**:
-- The three Pareto representatives map 1-to-1 to task difficulties and appear directly on the chart as **`简` / `中` / `难`**:
-  - **Easy (`easy`) → economy** (`$0` unlimited or lowest effective cost)
-  - **Medium (`medium`, alias `routine`) → balanced** (best cost-performance knee)
-  - **Hard (`hard`) → quality** (highest available capability)
-- Hovering any point shows a minimal floating label (`model · effort`) near the cursor.
-- To customize a tier, select an **Easy / Medium / Hard** card and click an eligible point. The chart, worker and router keep both cost and score in order (`easy ≤ medium ≤ hard`). Adjacent tiers can share a point. Out-of-range points are dimmed. The sidebar saves changes atomically to **`.frontier-route.json`** in the focused project root. The CLI reads this file automatically.
+> Use `$frontier-route` to plan one medium coding task. Show the recommendation only.
+
+<details>
+<summary>Install from GitHub or use just the skill and CLI</summary>
+
+To install the sidebar from the latest GitHub version tag, run the following command and follow the same approval and linking steps.
+
+```sh
+orca plugin install MusherM/FrontierRoute
+```
+
+To use the skill and CLI directly from a clone, run these commands on macOS or Linux. Check the target of any existing skill with the same name first.
+
+```sh
+git clone https://github.com/MusherM/FrontierRoute.git
+cd FrontierRoute
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/frontier-route" "$HOME/.agents/skills/"
+```
+
+Keep the full clone together. The skill loads the CLI from that directory. To add the sidebar from this clone, run the following commands in the repository root.
+
+```sh
+orca plugin inspect .
+orca plugin install .
+```
+
+</details>
+
+### Upgrade
+
+**v0.5.0 replaces the v0.4.4 MCP tool with the skill and CLI.** Your project settings and local pricing and quota policies carry over. You can disconnect the old tool under **接入** before updating. The new version ignores the old registration.
+
+For an existing GitHub installation, run the following command.
+
+```sh
+orca plugin update musherm.frontier-route
+```
+
+Open **接入** to link the skill. If `~/.agents/skills/frontier-route` points to an older installation, update the link to the path shown there. Start a new coordinator session.
+
+When migrating from the MCP tool `frontier_plan`, pass the `jobs` array directly to [`batch`](#try-it) without the surrounding object. Existing `batch --file` commands still work.
+
+## Choose models for a project
+
+In **试排**, choose a benchmark for general work, coding, terminal tasks or reasoning. Hover over a point to see its model and reasoning effort. The Pareto frontier shows how much more you would pay to reach a higher score.
+
+| Compare cost and score | Pin a model to a difficulty |
+| --- | --- |
+| ![Model costs and benchmark scores on the Pareto frontier](assets/frontier.png) | ![Project choices for easy, medium and hard tasks](assets/tiers.png) |
+
+The chart marks up to three choices. **Easy** favors the lowest cost, including unlimited routes at `$0`. **Medium** balances score and cost. **Hard** favors the highest available score.
+
+Select a tier card, then click an eligible point to save that choice to **`.frontier-route.json`** in the project root. The CLI reads it automatically. Reset a single tier or all three to return to automatic selection. If you use a gateway such as Pi, first assign it a quota source under **额度**.
+
+<details>
+<summary>How the chart handles pricing and tier order</summary>
+
+Each benchmark has a fixed frontier for the selected cost view. The left side separates `$0` routes from the logarithmic dollar scale. Use the chart menu to switch price views and hover over the help button for the formula and current multipliers.
+
+- **套餐折算** (`effective`, default) starts unlimited routes at `$0`. For subscriptions, the conversion factor is `weekly fee ÷ weekly API-equivalent capacity × model multiplier`. Metered API budgets use the full list price or your configured discount.
+- **API 原价** (`api`) uses the published API cost of each benchmark task or suite.
+
+The chart, worker and router keep both cost and score in order (`easy ≤ medium ≤ hard`). Neighboring tiers can share a point. The chart dims points that would break the order. The worker saves the file atomically.
+
+</details>
+
+## Try it
+
+After linking the skill, run this preview from any target project. It plans two jobs and prints the recommendations without launching workers.
+
+```sh
+cli="$HOME/.agents/skills/frontier-route/scripts/cli.mjs"
+printf '%s\n' '[{"level":"medium","bench":"code"},{"level":"hard","bench":"terminal"}]' |
+  node "$cli" batch
+```
+
+| See which subscription the job will use | Review the batch in the terminal |
+| --- | --- |
+| ![A job switches to a subscription with spare quota before reset](assets/quota.png) | ![CLI preview of an ordered batch of tasks](assets/batch.png) |
+
+Read `plans` in input order. Each `worker` decision includes the agent, full model ID and reasoning effort in `route`, plus native launch arguments in `args`. A `direct` job stays with the coordinator. A `hold` job keeps its constraints until they can be met. See the [CLI reference](#cli-reference) for input formats and exit codes.
 
 ## When does cycle-aware scheduling switch models?
 
@@ -75,42 +153,7 @@ See [quota and reset timing](lib/pricing.mjs) and [model selection](lib/router.m
 
 </details>
 
-## Install
-
-Requires Orca 1.4.276 or later, a local Orca CLI, and Node.js 22 or later on the host PATH. [CodexBar](https://github.com/steipete/CodexBar) is optional.
-
-**For the skill and CLI alone**, clone the repository and go straight to the skill linking commands below. Install the Orca sidebar plugin for charts and visual configuration.
-
-```sh
-# Install from GitHub (always pinned to the latest vX.Y.Z tag)
-orca plugin install MusherM/FrontierRoute
-
-# Or install from the Orca Community Plugins marketplace once listed
-orca plugin install musherm.frontier-route --catalog community
-
-# Or install from a local clone
-git clone https://github.com/MusherM/FrontierRoute.git
-cd FrontierRoute
-orca plugin inspect .
-orca plugin install .
-```
-
-1. Review the trusted worker, sidebar and workspace read access. Run the exact `--approve` command returned by Orca.
-2. Open **Frontier Route** in the right sidebar and run the skill linking command under **接入**. For a local clone on macOS or Linux, you can also run the commands below from the repository root.
-3. Start a new coordinator session in the target project and ask “Use $frontier-route to plan one medium coding task. Show the recommendation only.”
-
-```sh
-mkdir -p "$HOME/.agents/skills"
-ln -s "$PWD/skills/frontier-route" "$HOME/.agents/skills/"
-```
-
-Keep the full plugin directory together so the skill can load its CLI. Check the target of any existing skill with the same name. Update the link when the installation path changes. Once linked, you can run this example from any target project.
-
-```sh
-printf '%s\n' '[{"level":"medium","bench":"code"}]' | node "$HOME/.agents/skills/frontier-route/scripts/cli.mjs" batch
-```
-
-## Try it
+## CLI reference
 
 Run these examples from the plugin root. Use `--project` to select the target project.
 
@@ -126,17 +169,34 @@ printf '%s\n' 'Implement a simple interface' | node cli.mjs plan --spec-file - -
 node cli.mjs batch --file jobs.json
 ```
 
-`--level` accepts `easy`, `medium` (alias `routine`), `hard`, or `direct`. `--project PATH` selects the directory whose `.frontier-route.json` applies (defaults to searching upward from cwd). `--cost-view` switches between `effective` (default), `scarcity`, and `api`. `--generic` uses only the shipped defaults. `--config PATH` replaces the user profile with another JSON file. `--source both` combines Orca and CodexBar by default; `orca` uses host data only; `codexbar` explicitly reads the system profile reported by CodexBar. `node cli.mjs calibrate --reset [--pool codex]` clears cached local calibration observations.
+| Option | How it works |
+| --- | --- |
+| `--level` | Choose `easy`, `medium` (alias `routine`), `hard` or `direct`. |
+| `--bench` | Choose `general`, `code`, `terminal` or `reasoning`. |
+| `--project PATH` | Select a project root. By default the CLI searches upward from the current directory for `.frontier-route.json`. |
+| `--cost-view` | Choose `effective` (default), `scarcity` or `api`. |
+| `--generic` | Use only the bundled defaults. |
+| `--config PATH` | Load a JSON file in place of the user profile. |
+| `--source` | `both` (default) combines Orca and CodexBar. `orca` uses local Orca data. `codexbar` reads the system account reported by CodexBar. |
+
+Use `node cli.mjs calibrate --reset [--pool codex]` to clear cached calibration observations.
 
 `batch` reads a JSON array from stdin by default. You can also specify `--stdin` or `--file -`. Use `--file jobs.json` for the same array stored in a file. A batch contains 1 to 32 items up to 128 KiB in total. Each job requires `level` and `bench`.
 
 ```sh
-printf '%s\n' '[{"level":"easy","bench":"general"},{"level":"medium","bench":"terminal","exclude":["claude"]},{"level":"hard","bench":"code","agent":"codex"},{"level":"direct","bench":"general"}]' | node cli.mjs batch
+node cli.mjs batch <<'JSON'
+[
+  {"level":"easy","bench":"general"},
+  {"level":"medium","bench":"terminal","exclude":["claude"]},
+  {"level":"hard","bench":"code","agent":"codex"},
+  {"level":"direct","bench":"general"}
+]
+JSON
 ```
 
 The CLI writes the `plans` array to stdout in input order. Exit code 0 means completion. Code 2 means at least one job is on hold and all decisions are still available. For code 1, check stderr for the error.
 
-- `direct` stays with the coordinator. `hold` preserves constraints for later review. For `worker`, pass `args` as separate arguments to `orca orchestration worker-start` with the task and workspace chosen by the coordinator.
+- For a `worker` decision, pass `args` as separate arguments to `orca orchestration worker-start` with the task and workspace chosen by the coordinator.
 - `agent`, `model`, and `effort` constrain the choice. Use a full gateway ID to pin a specific route. `exclude` skips specified agents. `minScore` requires measured data for that effort.
 - Both `plan` and `start` take `--spec-file task.md` or `--spec-file -` (task text from stdin, up to 256 KiB). Explicit level and benchmark options take precedence. Only `start` with a `worker` decision launches a worker in the current local worktree and sends the original text once via stdin.
 
@@ -144,15 +204,28 @@ The CLI writes the `plans` array to stdout in input order. Exit code 0 means com
 
 Native Codex and Claude Code use their own subscription windows. Antigravity tracks Gemini separately from third-party models. Scoped Claude family windows apply alongside shared windows. Each route uses its tightest applicable window. Subscription snapshots expire after 10 minutes or at reset.
 
-API gateways such as Pi start with unknown quota (`unbound`) and are held until bound in **额度**. Bindings resolve in order: exact `agent/model`, longest `agent/provider/*` prefix, `agent`, and native detection. Binding a path to `unlimited` (unmetered / no usage API) defaults to `$0` in `effective` view, and you can directly configure any custom percentage of official API price (`0%` = free `$0`, `100%` = full API list price, `30%` = 0.3× reseller discount) per agent, gateway prefix, or individual model via `pricing.scopes` in the **额度** tab — without creating an expiring manual budget.
+In **额度**, assign a quota source to API gateways such as Pi before using them for automatic routing. The planner resolves bindings in this order.
 
-Subscription effective cost uses a three-layer calibration chain:
+1. Exact `agent/model`
+2. Longest matching `agent/provider/*` prefix
+3. Agent ID
+4. Native detection
 
-1. **Local telemetry self-calibration (when CodexBar is installed)**: reads anonymized daily API-equivalent spend via `codexbar cost --days 7 --format json` (project paths and sessions are discarded in memory) alongside weekly quota `usedPercent` deltas, stored in `~/.config/frontier-route/calibration.json`. Observed weekly capacity is blended with the tier prior using Bayesian shrinkage so low-usage quantization never spikes the chart while sustained usage tracks real cache hit rates and silent vendor quota changes.
-2. **Bundled & syncable pricing priors ([data/pricing.json](data/pricing.json))**: ships subscription tiers, monthly fees, estimated weekly API-equivalent capacities, and per-model quota multipliers for Codex, Claude, Antigravity (Gemini and 3p pools), and MiniMax. Plan tiers (such as Codex `pro` or `plus`) are auto-detected from `orca account list` and CodexBar. When CodexBar is not installed, Frontier Route automatically falls back to `pricing.json` and displays a non-blocking hint in the sidebar.
-3. **Explicit user overrides (`policy.json` / sidebar **额度** tab)**: override tier, monthly fee, weekly equivalent capacity, pool discount factor (for example `0` for a company-reimbursed finite subscription or `0.3` for a discounted API gateway), scope factor, or per-model multiplier.
+Use `unlimited` for a route with no usage limit or usage API. The effective cost defaults to `$0`. In **额度**, set a percentage of the API list price per agent, gateway prefix or model. For example, use `100%` for full price, `30%` for a discounted gateway or `0%` for a free route. The sidebar saves these factors under `pricing.scopes`.
 
-Example user profile with shared API budget and subscription pricing overrides:
+<details>
+<summary>How plan prices adapt to local usage</summary>
+
+1. **Bundled estimates.** [data/pricing.json](data/pricing.json) contains plan fees, estimated weekly API-equivalent capacities and model multipliers for Codex, Claude, Antigravity (separate Gemini and third-party pools) and MiniMax. Frontier Route detects plan tiers such as Codex `pro` and `plus` from `orca account list` and CodexBar. If CodexBar is unavailable, it uses the bundled estimates and shows a hint in the sidebar.
+2. **Local calibration.** With CodexBar installed, Frontier Route reads daily API-equivalent spend from `codexbar cost --days 7 --format json` and discards project paths and session details in memory. It compares the totals with changes in weekly quota usage and saves observations in `~/.config/frontier-route/calibration.json`. Bayesian smoothing blends these observations with the estimates to limit fluctuations at low usage and reflect sustained changes in cache hit rates or provider limits.
+3. **Manual adjustments.** The **额度** tab and `policy.json` let you adjust the plan, monthly fee, weekly capacity and price factors. You can set a company-paid subscription to `0%` or a discounted gateway to `30%`. Profile settings also support model multipliers.
+
+</details>
+
+<details>
+<summary>Configure a shared API budget, balances and price overrides</summary>
+
+This `policy.json` example combines an unlimited route, a shared API budget and custom plan pricing.
 
 ```json
 {
@@ -173,7 +246,7 @@ Example user profile with shared API budget and subscription pricing overrides:
 }
 ```
 
-A trusted local exporter can refresh `balances.json` next to `policy.json` atomically:
+A local billing tool can update `balances.json` atomically alongside `policy.json`. Set `updatedAt` to the time of each reading.
 
 ```json
 {"version":1,"balances":{"team":{"unit":"USD","remaining":25,"updatedAt":"2026-12-01T10:00:00Z"}}}
@@ -181,19 +254,21 @@ A trusted local exporter can refresh `balances.json` next to `policy.json` atomi
 
 | `feed` | Data used |
 |---|---|
-| `manual` | Set remaining balance in the sidebar; JSON profiles provide `remaining`, `updatedAt`, and optional `resetAt`. |
+| `manual` | Set remaining balance in the sidebar. JSON profiles provide `remaining`, `updatedAt`, and optional `resetAt`. |
 | `file` | Reads matching named entry from `balances.json`. |
 | `orca:deepseek` | Reads prepaid balance of the explicitly linked DeepSeek account in `USD` or `CNY`. |
 | `codexbar:provider-id` | Reads `credits.remaining` when CodexBar reports one matching provider with exact unit match. |
 
-Units are `USD`, `CNY`, `credits`, `requests`, or `tokens`. Default reserve is 5%. Each subscription choice reserves 5 percentage points for later tasks in the same batch; API budgets reserve `100 × perJob / limit` points.
+Units are `USD`, `CNY`, `credits`, `requests`, or `tokens`. Default reserve is 5%. Each subscription choice reserves 5 percentage points for later tasks in the same batch. API budgets reserve `100 × perJob / limit` points.
+
+</details>
 
 ## Model selection
 
 1. Scan local `agent installed` and `agent models`, matching the final ID segment strictly against [data/bench.json](data/bench.json). Verified aliases map `agent/model-id` to canonical benchmark names.
 2. Convert each route's benchmark API cost into `effectiveCost` and `scarcityCost`, and evaluate quota availability.
 3. For identical `(model, effort)`, prefer native dedicated harnesses (`codex` for GPT, `claude` for Claude, `dsh` for DeepSeek, `antigravity` for Gemini) whenever the native route has usable subscription/unlimited quota or comparable cost. A non-native gateway takes over when the native route lacks quota, or competes when the native route burns pay-as-you-go API cash while the gateway is strictly cheaper (such as `$0` unlimited).
-4. Filter eligible routes by `score >= floor` and compute the 2D `(cost, score)` Pareto frontier. A `$0` unlimited model anchors the left edge and dominates any paid model at equal or lower score. Keep at most three representatives: economy (lowest cost, including `$0`), balanced (lowest cost reaching `qualityRatio`, or maximum normalized lift over `log1p` cost), and quality (highest score).
+4. Filter eligible routes by `score >= floor` and compute the 2D `(cost, score)` Pareto frontier. A `$0` unlimited model anchors the left edge and dominates any paid model at equal or lower score. Keep at most three representatives. These are economy (lowest cost, including `$0`), balanced (lowest cost reaching `qualityRatio`, or maximum normalized lift over `log1p` cost), and quality (highest score).
 5. Order the three chart picks by both cost and score (`easy ≤ medium ≤ hard`). Use valid project pins from `.frontier-route.json` first and fall back within neighboring tier bounds when a pin becomes unavailable. Apply the cycle-aware scheduling rules above to determine the launch arguments for this job.
 
 | `bench` | Reference | API unit |
