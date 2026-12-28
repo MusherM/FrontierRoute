@@ -1,3 +1,6 @@
+import { html as esc, levels, tierShort } from './common.mjs'
+import { isZh, t } from './i18n.mjs'
+
 // 数据坐标与标签分开布局。支持左侧 $0 无限断轴区 + 右侧对数美元轴，以及三档（简/中/难）可点击标注。
 const formatAxisPrice = (price) => {
   if (price === 0) return '$0'
@@ -7,23 +10,29 @@ const formatAxisPrice = (price) => {
   return '$' + Number(price.toPrecision(2))
 }
 
-const TIER_SHORT = { easy: '简', medium: '中', hard: '难' }
 const TIER_ORDER = { easy: 0, medium: 1, hard: 2 }
 
 function badgeLabel(dot) {
   if (Array.isArray(dot.tiers) && dot.tiers.length) {
     const sorted = [...dot.tiers].sort((a, b) => (TIER_ORDER[a] ?? 9) - (TIER_ORDER[b] ?? 9))
-    if (sorted.length === 3) return '全'
-    return sorted.map((t) => TIER_SHORT[t] ?? t).join('')
+    if (sorted.length === 3) return t('全', 'All')
+    return sorted.map((tier) => tierShort[tier] ?? tier).join(t('', '/'))
   }
   return String((dot.choice ?? 0) + 1)
+}
+
+function badgeDescription(mark) {
+  if (isZh) return mark.label + '档'
+  if (!mark.tiers.length) return `Tier ${mark.label}`
+  if (mark.tiers.length === 3) return 'All tiers'
+  return mark.tiers.map((key) => levels[key] ?? key).join(' and ')
 }
 
 export function geometry(points, ref, width, focus = false, selected = 'medium', options = {}) {
   const { floor = 0, costView = 'effective' } = options
   const w = Math.max(200, Math.round(width)),
     h = Math.min(248, Math.max(178, Math.round(w * 0.62)))
-  const ml = 25,
+  const ml = isZh ? 25 : 34,
     mr = 12,
     mt = 25,
     mb = 26
@@ -46,7 +55,8 @@ export function geometry(points, ref, width, focus = false, selected = 'medium',
     logLeft = ml,
     logWidth = plotWidth
   if (hasZero && (posPoints.length || showRefOnX)) {
-    zeroWidth = Math.min(34, Math.max(24, Math.round(plotWidth * 0.14)))
+    // 英文标题 Score 和 Unlimited 共用顶栏，为两者预留独立空间。
+    zeroWidth = isZh ? Math.min(34, Math.max(24, Math.round(plotWidth * 0.14))) : 50
     zeroX = ml + zeroWidth / 2
     breakX = ml + zeroWidth
     logLeft = breakX + 10
@@ -122,6 +132,7 @@ export function geometry(points, ref, width, focus = false, selected = 'medium',
         const x = p.x + rx * dist,
           y = p.y + ry * dist
         if (x < ml + halfW || x > w - halfW - 2 || y < 14 || y > h - mb - 7) continue
+        if (hasZero && zeroWidth < plotWidth && y < 27 && x - halfW < breakX + 2) continue
         if (reference) {
           const refLabel = Math.max(ml + 2, Math.min(w - 66, reference.x + 4))
           if (y < 27 && x > refLabel - 12 && x < refLabel + 64) continue
@@ -206,12 +217,6 @@ export function geometry(points, ref, width, focus = false, selected = 'medium',
   }
 }
 
-const esc = (s) =>
-  String(s).replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-  )
-
 export function chartSVG(points, ref, width, focus = false, selected = 'medium', options = {}) {
   const g = geometry(points, ref, width, focus, selected, options)
   const {
@@ -236,9 +241,15 @@ export function chartSVG(points, ref, width, focus = false, selected = 'medium',
     ax,
     ay
   } = g
-  const priceText = (c) => (c === 0 ? '$0 无限' : formatAxisPrice(c))
-  const title = (p) =>
-    esc(p.name + ' ' + (p.effort ?? '默认') + ' · ' + p.score + ' 分 · ' + priceText(p.cost))
+  const chartLabel = t(
+    '得分与实际费用的固定帕累托前沿，点击合法范围内的可用点可分配到当前难度档位',
+    'Pareto frontier of score versus cost. Select an available point to assign it to the current tier.'
+  )
+  const priceText = (c) => (c === 0 ? t('$0 无限', '$0 unlimited') : formatAxisPrice(c))
+  const title = (p) => {
+    const score = t(`${p.score} 分`, `Score ${p.score}`)
+    return esc(`${p.name} ${p.effort ?? t('默认', 'default')} · ${score} · ${priceText(p.cost)}`)
+  }
   const labelX = r ? Math.max(ml + 2, Math.min(w - 66, r.x + 4)) : 0
   const floorHeight = floorY != null ? Math.max(0, mt + plotHeight - floorY) : 0
   const isPicked = (p) => (Array.isArray(p.tiers) ? p.tiers.length > 0 : p.choice >= 0)
@@ -253,14 +264,14 @@ export function chartSVG(points, ref, width, focus = false, selected = 'medium',
   const hitClass = (p) =>
     isAssignable(p) ? 'hit choose' : isClickable(p) ? 'hit blocked' : 'hit'
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="group" aria-label="得分与实际费用的固定帕累托前沿，点击合法范围内的可用点可分配到当前难度档位">
-  ${hasZero && zeroWidth < plotWidth ? `<rect x="${ml}" y="${mt}" class="zero-lane" width="${zeroWidth}" height="${plotHeight}" rx="4"/><line class="zero-break" x1="${breakX}" y1="${mt}" x2="${breakX}" y2="${h - mb}"/><text x="${zeroX}" y="13" text-anchor="middle" class="zero-tag">无限</text>` : ''}
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="group" aria-label="${esc(chartLabel)}">
+  ${hasZero && zeroWidth < plotWidth ? `<rect x="${ml}" y="${mt}" class="zero-lane" width="${zeroWidth}" height="${plotHeight}" rx="4"/><line class="zero-break" x1="${breakX}" y1="${mt}" x2="${breakX}" y2="${h - mb}"/><text x="${zeroX}" y="13" text-anchor="middle" class="zero-tag">${t('无限', 'Unlimited')}</text>` : ''}
   ${floorY != null && floorHeight > 1 ? `<rect x="${ml}" y="${floorY}" class="shade" width="${plotWidth}" height="${floorHeight}"/>` : ''}
-  <text x="1" y="13">得分</text>
+  <text x="1" y="13">${t('得分', 'Score')}</text>
   ${ay.map(({ y, value }) => `<path class="grid" d="M${ml} ${y} H${w - mr}"/><text x="${ml - 5}" y="${y + 3}" text-anchor="end">${value}</text>`).join('')}
   ${ax.map(({ x, label, isZero }) => `<text x="${x}" y="${h - 8}" text-anchor="middle" class="${isZero ? 'zero-tag' : ''}">${esc(label)}</text>`).join('')}
   ${hasZero && zeroWidth < plotWidth ? `<path class="axis-break" d="M${breakX - 2} ${h - mb + 4} l3 -8 M${breakX + 2} ${h - mb + 4} l3 -8"/>` : ''}
-  ${floorY != null ? `<line class="divide" x1="${ml}" y1="${floorY}" x2="${w - mr}" y2="${floorY}"/><text x="${w - mr}" y="${Math.max(mt + 9, floorY - 3)}" text-anchor="end">门槛 ${floor}</text>` : ''}
+  ${floorY != null ? `<line class="divide" x1="${ml}" y1="${floorY}" x2="${w - mr}" y2="${floorY}"/><text x="${w - mr}" y="${Math.max(mt + 9, floorY - 3)}" text-anchor="end">${t('门槛', 'Min')} ${esc(floor)}</text>` : ''}
   ${r ? `<line class="divide" x1="${r.x}" y1="11" x2="${r.x}" y2="${h - mb}"/><text x="${labelX}" y="13">Flash max</text>` : ''}
   <polyline class="curve" points="${curve.map((p) => p.x + ',' + p.y).join(' ')}"/>
   ${[...dots]
@@ -286,7 +297,7 @@ export function chartSVG(points, ref, width, focus = false, selected = 'medium',
         m.label.length > 1
           ? `<rect class="num" x="${m.x - m.halfW}" y="${m.y - 9.25}" width="${m.halfW * 2}" height="18.5" rx="9.25"/>`
           : `<circle class="num" cx="${m.x}" cy="${m.y}" r="9.25"/>`
-      return `<g class="mark ${m.selected ? 'selected' : ''}" data-point="${m.index}" data-mark-tiers="${esc(m.tiers.join(','))}" role="button" aria-label="${esc(m.label)}档 · ${title(m.target)}" aria-pressed="${m.selected}" tabindex="0">${shape}<text x="${m.x}" y="${m.y + 3.7}" text-anchor="middle">${esc(m.label)}</text></g>`
+      return `<g class="mark ${m.selected ? 'selected' : ''}" data-point="${m.index}" data-mark-tiers="${esc(m.tiers.join(','))}" role="button" aria-label="${esc(badgeDescription(m))} · ${title(m.target)}" aria-pressed="${m.selected}" tabindex="0">${shape}<text x="${m.x}" y="${m.y + 3.7}" text-anchor="middle">${esc(m.label)}</text></g>`
     })
     .join('')}
   </svg>`

@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "frontier-route",
   "name": "Frontier Route",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Choose a model for each coding task by comparing cost, benchmark scores and remaining quota. Pin models per project or use spare subscription quota before it resets.",
   "icon": "assets/icon.png",
   "cover": {
@@ -38,7 +38,7 @@
   },
   "license": "MIT",
   "repository": "https://github.com/MusherM/FrontierRoute",
-  "homepage": "https://github.com/MusherM/FrontierRoute",
+  "homepage": "https://github.com/MusherM/FrontierRoute/blob/main/README_zh.md",
   "engines": {
     "orca": ">=1.4.276"
   },

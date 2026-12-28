@@ -1,8 +1,10 @@
-# ![Frontier Route](assets/cover.png)
-
 English [README.md](README.md) · [在 Orca 商店安装](https://orca.dev/plugins/musherm/frontierroute) · [批量试排](#试排) · [升级](#升级)
 
+# ![Frontier Route](assets/cover.png)
+
 Frontier Route 为本机 Orca 任务选择模型和思考档位。你可以对比模型评分与预估费用，按项目指定常用模型，还能优先使用快重置的订阅额度。
+
+侧栏默认跟随 Orca 的界面语言。点击顶部的地球图标，可切换为简体中文或英文。图中费用以美元估算，综合基准显示每题费用，代码、终端和推理基准显示整套评测的费用。
 
 ## 安装
 
@@ -154,6 +156,8 @@ Codex 的新一周刚开始，98% 要用将近 7 天。Antigravity 只剩 2 天�
 </details>
 
 ## CLI 参考
+
+帮助和终端摘要依次读取 `LC_ALL`、`LC_MESSAGES`、`LANG`，使用第一个非空值。运行 `LC_ALL=zh_CN.UTF-8 node cli.mjs --help` 查看中文帮助，或用 `LC_ALL=en_US.UTF-8 node cli.mjs --help` 查看英文。切换语言后，JSON 决策、启动参数和退出码保持一致。
 
 以下命令从插件根目录运行。可用 `--project` 指向要试排的项目。
 

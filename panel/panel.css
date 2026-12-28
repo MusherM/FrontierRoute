@@ -28,3 +28,22 @@ label{display:block;margin:10px 0 6px;font-size:12px;font-weight:560}select,inpu
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.chip{font-size:11px;font-weight:550;padding:3px 8px;border-radius:99px;border:1px solid var(--line);background:var(--fill);color:var(--fg)}.chip:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:var(--tint);color:var(--accent)}.scope-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:12px}.scope-row code{font-size:11px;color:var(--fg)}.log-pre{max-height:240px;overflow:auto;font-size:10.5px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
 #cycleWhy{white-space:pre-line}
 @media(max-width:310px){body{padding:9px}.chart-frame{padding-inline:6px}.candidate{gap:6px;padding:7px}.stats{font-size:10.5px}.name{font-size:12px}.options-title span{font-size:10.5px}nav{gap:16px}}
+
+/* Language picker and narrow English layouts */
+html:lang(zh) [data-language="en"],html:lang(en) [data-language="zh"]{display:none}
+.language{position:relative;display:grid;place-items:center;width:26px;height:26px;border-radius:6px;flex-shrink:0}
+.language:hover,.language:focus-within{background:var(--fill)}
+.language:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+#language{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
+html:lang(en) .cycle-example .line{grid-template-columns:auto auto 1fr}
+html:lang(en) .options-title,html:lang(en) .tier-actions{flex-wrap:wrap;row-gap:3px}
+html:lang(en) .options-title h2{white-space:nowrap}
+html:lang(en) .heading h2{flex-shrink:0}
+html:lang(en) .project-badge{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+@media(max-width:330px){
+  html:lang(en) .segments button{font-size:11px;padding-inline:1px}
+  html:lang(en) nav{gap:13px}
+  html:lang(en) .candidate{gap:6px}
+  html:lang(en) .reset-tier{padding-inline:5px}
+}
+html:lang(en) #pickGuide{text-wrap:balance}

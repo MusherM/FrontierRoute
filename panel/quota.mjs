@@ -1,4 +1,5 @@
 import { $, html, ask, label, notice, agentName, pricingSourceLabel } from './common.mjs'
+import { t, isZh, locale, translateMessage } from './i18n.mjs'
 
 const pools = [
   'auto',
@@ -14,17 +15,29 @@ const pools = [
 ]
 const poolName = (p) =>
   ({
-    auto: '自动识别或沿用上层绑定',
-    create: '新建 API 预算',
-    unknown: '未知，等待绑定',
-    disabled: '暂停使用',
-    unlimited: '不限额 / 无用量监控（可自定义价格）'
+    auto: t('自动识别或沿用上层绑定', 'Auto or inherit'),
+    create: t('新建 API 预算', 'New API budget'),
+    unknown: t('未知，等待绑定', 'Unlinked'),
+    disabled: t('暂停使用', 'Disabled'),
+    unlimited: t('不限额 / 无用量监控（可自定义价格）', 'Unlimited / unmetered')
   })[p] ?? label(p)
-const sources = {
-  manual: '手动更新',
-  file: '本地 balances.json',
-  'orca:deepseek': 'Orca · DeepSeek',
-  codexbar: 'CodexBar · 余额'
+
+const priceLabel = () => t('实付价格比例（相对官方 API 标价 %）', 'Rate (% of API price)')
+const clearPriceNotice = (scope) => t(`已清除 ${scope} 的自定义价格。`, `Cleared the price for ${scope}.`)
+const clearPriceError = () =>
+  t('清除失败，请刷新后重试。', 'Could not clear the price. Refresh and try again.')
+
+function priceChips(id, key, values) {
+  const labels = {
+    0: t('0% 免费 $0', 'Free ($0)'),
+    30: t('30% 三折', '30%'),
+    50: t('50% 五折', '50%'),
+    100: t('100% API 原价', 'Full price')
+  }
+  const buttons = values.map(
+    (pct) => `<button type="button" class="chip" data-${key}="${pct}">${labels[pct]}</button>`
+  )
+  return `<div class="chips" id="${id}">${buttons.join('')}</div>`
 }
 function options(pairs, current) {
   return pairs
@@ -45,40 +58,57 @@ const numeric = (id) => (/^\d+(?:\.\d+)?$/.test(val(id)) ? Number(val(id)) : NaN
 
 function fields(budget = {}, id = '') {
   const kind = budget.feed?.startsWith('codexbar:') ? 'codexbar' : (budget.feed ?? 'manual')
-  const units = ['USD', 'CNY', 'credits', 'requests', 'tokens']
+  const sources = [
+    ['manual', t('手动更新', 'Manual')],
+    ['file', t('本地 balances.json', 'Local balances.json')],
+    ['orca:deepseek', 'Orca · DeepSeek'],
+    ['codexbar', t('CodexBar · 余额', 'CodexBar balance')]
+  ]
+  const units = [
+    ['USD', t('美元 (USD)', 'USD ($)')],
+    ['CNY', t('人民币 (CNY)', 'CNY (¥)')],
+    ['credits', t('积分', 'Credits')],
+    ['requests', t('请求次数', 'Requests')],
+    ['tokens', t('Token 数', 'Tokens')]
+  ]
   $('budgetForm').innerHTML =
-    input('budgetKey', '预算名称', id, 'team-api', !!id) +
-    select('feed', '余额来源', Object.entries(sources), kind) +
+    input('budgetKey', t('预算名称', 'Budget name'), id, 'team-api', !!id) +
+    select('feed', t('余额来源', 'Balance source'), sources, kind) +
     '<div id="providerField">' +
-    input('provider', 'CodexBar 供应商 ID', kind === 'codexbar' ? budget.feed.split(':')[1] : '') +
-    '</div>' +
-    '<div class="pair">' +
-    select(
-      'unit',
-      '单位',
-      units.map((u) => [u, u]),
-      budget.unit ?? 'USD'
+    input(
+      'provider',
+      t('CodexBar 供应商 ID', 'CodexBar provider ID'),
+      kind === 'codexbar' ? budget.feed.split(':')[1] : ''
     ) +
-    input('limit', '预算总额', budget.limit, '100') +
     '</div>' +
     '<div class="pair">' +
-    input('perJob', '每项预留', budget.perJob, '2') +
-    input('ttl', '有效分钟数', budget.ttlMinutes ?? 60) +
+    select('unit', t('单位', 'Unit'), units, budget.unit ?? 'USD') +
+    input('limit', t('预算总额', 'Budget limit'), budget.limit, '100') +
+    '</div>' +
+    '<div class="pair">' +
+    input('perJob', t('每项预留', 'Reserve per task'), budget.perJob, '2') +
+    input('ttl', t('有效分钟数', 'Valid for (min)'), budget.ttlMinutes ?? 60) +
     '</div>' +
     '<div id="remainingField">' +
-    input('remaining', '当前余额', budget.remaining, '25') +
+    input('remaining', t('当前余额', 'Current balance'), budget.remaining, '25') +
     '</div><p id="feedNote" class="tiny"></p>' +
-    '<p class="tiny">同名预算跨模型共享，每项预留只用于同一批试排。余额由所选来源更新。</p>'
+    `<p class="tiny">${t('同名预算跨模型共享，每项预留只用于同一批试排。余额由所选来源更新。', 'Models share budgets by name. The reserve applies only within a batch. The selected source updates the balance.')}</p>`
   function setSource() {
     const kind = val('feed')
     $('providerField').hidden = kind !== 'codexbar'
     $('remainingField').hidden = kind !== 'manual'
     $('feedNote').textContent =
       kind === 'file'
-        ? '从 ~/.config/frontier-route/balances.json 读取同名余额与时间。'
+        ? t(
+            '从 ~/.config/frontier-route/balances.json 读取同名余额与时间。',
+            'Reads the balance and timestamp for this budget from ~/.config/frontier-route/balances.json.'
+          )
         : kind === 'manual'
-          ? '保存时记录更新时间。'
-          : '仅绑定同一账号和币种。供应商读数最多使用 10 分钟。'
+          ? t('保存时记录更新时间。', 'Saving records the update time.')
+          : t(
+              '仅绑定同一账号和币种。供应商读数最多使用 10 分钟。',
+              'Match the billing account and currency. Provider balances expire after 10 minutes.'
+            )
     for (const opt of $('unit').options)
       opt.disabled = kind === 'orca:deepseek' && !['USD', 'CNY'].includes(opt.value)
     if ($('unit').selectedOptions[0]?.disabled) $('unit').value = 'USD'
@@ -110,7 +140,12 @@ function request(data, key, selected) {
     const rawPct = val('unlimitedFactorPct')
     const pct = rawPct === '' ? 0 : Number(rawPct)
     if (!Number.isFinite(pct) || pct < 0 || pct > 10000)
-      throw new Error('实付价格比例须为 0 到 10000 之间的百分数（0 = $0 免费，100 = API 原价）。')
+      throw new Error(
+        t(
+          '实付价格比例须为 0 到 10000 之间的百分数（0 = $0 免费，100 = API 原价）。',
+          'Enter a percentage from 0 to 10,000. Use 0 for free or 100 for the full API price.'
+        )
+      )
     const factor = Number((pct / 100).toPrecision(6))
     const parentFactor = ancestorScopeFactor(key, data.policy.pricing?.scopes ?? {})
     change.factor = factor === 0 && (parentFactor == null || parentFactor === 0) ? null : factor
@@ -122,10 +157,16 @@ function request(data, key, selected) {
     !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(name) ||
     (selected === 'create' && Object.hasOwn(data.policy.budgets, name))
   )
-    throw new Error('预算名称须唯一，可用 1 至 40 个字母、数字、下划线和连字符。')
+    throw new Error(
+      t(
+        '预算名称须唯一，可用 1 至 40 个字母、数字、下划线和连字符。',
+        'Use a unique name of 1–40 letters, digits, underscores or hyphens. Start with a letter or digit.'
+      )
+    )
   let feed = val('feed')
   if (feed === 'codexbar') {
-    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(val('provider'))) throw new Error('请填写有效的供应商 ID。')
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(val('provider')))
+      throw new Error(t('请填写有效的供应商 ID。', 'Enter a valid provider ID.'))
     feed += ':' + val('provider')
   }
   const limit = numeric('limit'),
@@ -145,7 +186,12 @@ function request(data, key, selected) {
     (feed === 'manual' && remaining > limit) ||
     (['tokens', 'requests'].includes(unit) && !values.every(Number.isSafeInteger))
   )
-    throw new Error('请检查预算、每项预留、余额和有效分钟数。任务数与 token 需为整数。')
+    throw new Error(
+      t(
+        '请检查预算、每项预留、余额和有效分钟数。请求次数与 token 需为整数。',
+        'Check the budget, reserve, balance and expiry time. Use whole numbers for requests and tokens.'
+      )
+    )
   const budget = { feed, unit, limit, perJob, ttlMinutes }
   if (feed === 'manual') {
     budget.remaining = remaining
@@ -165,7 +211,7 @@ export function setupBindings(refresh) {
     const root = $('quota')
     const agents = data.inventory.agents.filter((a) => a.models.length)
     if (!agents.length) {
-      root.innerHTML = '<p class="minor">没有可用模型，请刷新后重试。</p>'
+      root.innerHTML = `<p class="minor">${t('没有可用模型，请刷新后重试。', 'No models available. Refresh and try again.')}</p>`
       return
     }
     const current =
@@ -184,7 +230,7 @@ export function setupBindings(refresh) {
       allScopes.push([s, text])
     }
     for (const a of agents) {
-      addScope(a.id, `${agentName(a.id)} (${a.id}) · 全部模型`)
+      addScope(a.id, `${agentName(a.id)} (${a.id}) · ${t('全部模型', 'All models')}`)
       const prefixes = new Set()
       for (const m of a.models) {
         const parts = m.id.split('/')
@@ -196,7 +242,7 @@ export function setupBindings(refresh) {
       for (const p of prefixes) addScope(p, p)
       for (const m of a.models) addScope(a.id + '/' + m.id, a.id + '/' + m.id)
     }
-    for (const s of Object.keys(scopeOverrides)) addScope(s, s + '（已保存覆写）')
+    for (const s of Object.keys(scopeOverrides)) addScope(s, s + t('（已保存覆写）', ' (saved rate)'))
     if (!seenScopes.has(selectedPriceScope)) {
       selectedPriceScope =
         Object.keys(scopeOverrides)[0] ??
@@ -215,14 +261,23 @@ export function setupBindings(refresh) {
     }
 
     const activeScopeRows = Object.entries(scopeOverrides)
-      .map(
-        ([s, def]) =>
-          `<div class="scope-row"><div><code>${html(s)}</code><div class="tiny">${def.factor === 0 ? '$0（免费 / 0%）' : Math.abs(def.factor - 1) < 1e-6 ? '100%（官方 API 原价）' : Number((def.factor * 100).toFixed(2)) + '% 折算'}</div></div><button type="button" class="reset-tier" data-clear-scope="${html(s)}">清除</button></div>`
-      )
+      .map(([s, def]) => {
+        const rate =
+          def.factor === 0
+            ? t('$0（免费 / 0%）', '$0 (free)')
+            : Math.abs(def.factor - 1) < 1e-6
+              ? t('100%（官方 API 原价）', '100% (full API price)')
+              : Number((def.factor * 100).toFixed(2)) + t('% 折算', '% of API price')
+        return `<div class="scope-row"><div><code>${html(s)}</code><div class="tiny">${html(rate)}</div></div><button type="button" class="reset-tier" data-clear-scope="${html(s)}">${t('清除', 'Clear')}</button></div>`
+      })
       .join('')
 
     root.innerHTML =
-      '<h2>额度绑定</h2><p class="minor">优先使用完整模型 ID，其次是最长网关路径，最后是整个 harness。没有自动查用量接口的 API 可选「不限额 / 无用量监控」并自定义实付价格比例；未知额度会暂停自动使用。</p>' +
+      `<h2>${t('额度绑定', 'Quota links')}</h2>` +
+      `<p class="minor">${t(
+        '优先使用完整模型 ID，其次是最长网关路径，最后是整个 harness。没有自动查用量接口的 API 可选「不限额 / 无用量监控」并自定义实付价格比例。未知额度会暂停自动使用。',
+        'The model ID takes priority, followed by the longest gateway path and the harness. Auto routing skips unknown quotas. For unmetered APIs, choose Unlimited / unmetered and set a rate.'
+      )}</p>` +
       select(
         'agent',
         'Harness',
@@ -230,31 +285,50 @@ export function setupBindings(refresh) {
         current.id
       ) +
       '<div id="paths"></div><div id="poolPicker"></div><div id="budget"></div><div id="bindError" class="warn" hidden></div>' +
-      '<button id="bind" class="btn primary">保存绑定并重新试排</button><p class="tiny">只更新 ~/.config/frontier-route/policy.json。选择自动识别可清除本范围的覆盖。绑定前请确认实际计费账号。</p>' +
-      '<div class="section-sep"><h2>订阅套餐与价格校准</h2>' +
-      (data.calibrationHint ? `<div class="note">${html(data.calibrationHint)}</div>` : '') +
-      '<p class="minor">不同订阅档位与本机用量会影响实际折算价。未装 CodexBar 时自动使用内置先验（pricing.json），也可在此手动指定套餐等级或折算比例。</p>' +
+      `<button id="bind" class="btn primary">${t('保存绑定并重新试排', 'Save link and preview')}</button>` +
+      `<p class="tiny">${t(
+        '只更新 ~/.config/frontier-route/policy.json。选择自动识别可清除本范围的覆盖。绑定前请确认实际计费账号。',
+        'Check the billing account before linking. Choose Auto to clear this link. Changes apply only to ~/.config/frontier-route/policy.json.'
+      )}</p>` +
+      `<div class="section-sep"><h2>${t('订阅套餐与价格校准', 'Plans and pricing')}</h2>` +
+      (data.calibrationHint
+        ? `<div class="note">${html(translateMessage(data.calibrationHint))}</div>`
+        : '') +
+      `<p class="minor">${t(
+        '不同订阅档位与本机用量会影响实际折算价。未装 CodexBar 时自动使用内置先验（pricing.json），也可在此手动指定套餐等级或折算比例。',
+        'Effective cost depends on your plan and local usage. Without CodexBar, estimates come from pricing.json. You can set your own plan or rate below.'
+      )}</p>` +
       (configurablePools.length
         ? select(
             'pricingPool',
-            '订阅池 / 预算池',
+            t('订阅池 / 预算池', 'Subscription or budget'),
             configurablePools.map((p) => [p, label(p)]),
             selectedPricingPool
           ) +
           '<div id="pricingForm"></div><div id="pricingError" class="warn" hidden></div>' +
-          '<div class="actions"><button id="savePricing" class="btn primary">保存价格设置</button><button id="resetPricing" class="btn">恢复默认</button></div>' +
+          `<div class="actions"><button id="savePricing" class="btn primary">${t('保存价格设置', 'Save pricing')}</button><button id="resetPricing" class="btn">${t('恢复默认', 'Reset')}</button></div>` +
           '<div id="calActions"></div>'
-        : '<p class="tiny">当前未检测到可配置折算价的付费池。</p>') +
+        : `<p class="tiny">${t('当前未检测到可配置折算价的付费池。', 'No paid pools available to configure.')}</p>`) +
       '</div>' +
-      '<div class="section-sep"><h3>按路径 / 单模型自定义价格</h3>' +
-      '<p class="minor">适用于无用量查询 API（如 Pi 网关、OpenRouter、折扣中转站）或单模型单独调价：填 0 为 $0 免费，填 100 为官方 API 原价，填 30 为 3 折。按比例配置可自动同时适配单题与整套基准。</p>' +
-      select('priceScope', '模型或路径范围', allScopes, selectedPriceScope) +
-      '<div class="chips" id="scopeChips"><button type="button" class="chip" data-pct="0">0% 免费 $0</button><button type="button" class="chip" data-pct="30">30% 三折</button><button type="button" class="chip" data-pct="50">50% 五折</button><button type="button" class="chip" data-pct="100">100% API 原价</button></div>' +
-      input('scopeFactorPct', '实付价格比例（相对官方 API 标价 %）', '', '留空表示清除自定义，继承额度池') +
+      `<div class="section-sep"><h3>${t('按路径 / 单模型自定义价格', 'Custom rates by path or model')}</h3>` +
+      `<p class="minor">${t(
+        '可为 Pi 网关、OpenRouter、折扣中转站或单个模型设置价格。填 0 为 $0 免费，填 100 为官方 API 原价，填 30 为 3 折。比例同时适用于单题与整套基准。',
+        'Set a rate for a gateway such as Pi or OpenRouter, or for one model. Enter 0 for free, 100 for the full API price or 30 to pay 30% of it. The rate applies to tasks and benchmark suites.'
+      )}</p>` +
+      select('priceScope', t('模型或路径范围', 'Model or path'), allScopes, selectedPriceScope) +
+      priceChips('scopeChips', 'pct', [0, 30, 50, 100]) +
+      input(
+        'scopeFactorPct',
+        priceLabel(),
+        '',
+        t('留空表示清除自定义，继承上层价格', 'Leave blank to inherit')
+      ) +
       '<p id="scopePriceHint" class="tiny"></p>' +
       '<div id="scopeError" class="warn" hidden></div>' +
-      '<div class="actions"><button id="saveScopePrice" class="btn primary">保存路径价格</button><button id="clearScopePrice" class="btn">清除此项</button></div>' +
-      (activeScopeRows ? `<div id="scopeList"><p class="tiny list-title" style="margin-top:10px">已生效的自定义路径价格</p>${activeScopeRows}</div>` : '') +
+      `<div class="actions"><button id="saveScopePrice" class="btn primary">${t('保存路径价格', 'Save rate')}</button><button id="clearScopePrice" class="btn">${t('清除此项', 'Clear')}</button></div>` +
+      (activeScopeRows
+        ? `<div id="scopeList"><p class="tiny list-title" style="margin-top:10px">${t('已生效的自定义路径价格', 'Active custom rates')}</p>${activeScopeRows}</div>`
+        : '') +
       '</div>'
 
     function loadPaths() {
@@ -273,8 +347,8 @@ export function setupBindings(refresh) {
       if (!all.includes(key)) key = a.id
       $('paths').innerHTML = select(
         'scope',
-        '绑定范围',
-        all.map((path) => [path, path === a.id ? path + ' · 全部模型' : path]),
+        t('绑定范围', 'Scope'),
+        all.map((path) => [path, path === a.id ? path + t(' · 全部模型', ' · All models') : path]),
         key
       )
       $('scope').onchange = loadPools
@@ -286,21 +360,23 @@ export function setupBindings(refresh) {
       const affected = a.models.filter(
         (m) =>
           key === a.id ||
-          (key.endsWith('/*')
-            ? (a.id + '/' + m.id).startsWith(key.slice(0, -1))
-            : a.id + '/' + m.id === key)
+          (key.endsWith('/*') ? (a.id + '/' + m.id).startsWith(key.slice(0, -1)) : a.id + '/' + m.id === key)
       )
       const names = [...new Set(affected.map((m) => label(m.pool)))]
+      const modelCount = t(
+        `${affected.length} 个模型 · 当前使用 `,
+        `${affected.length} ${affected.length === 1 ? 'model' : 'models'} · `
+      )
       const offered = [
         ...pools.slice(0, 4),
         ...Object.keys(budgets).map((k) => 'budget:' + k),
         ...pools.slice(4)
       ]
       $('poolPicker').innerHTML =
-        `<p class="tiny">${affected.length} 个模型 · 当前使用 ${html(names.join('、'))}</p>` +
+        `<p class="tiny">${modelCount}${html(names.join(t('、', ', ')))}</p>` +
         select(
           'pool',
-          '额度池',
+          t('额度池', 'Quota pool'),
           offered.map((p) => [p, poolName(p)]),
           bindings[key] ?? 'auto'
         )
@@ -322,11 +398,21 @@ export function setupBindings(refresh) {
       $('bind').disabled = target === (bindings[key] ?? 'auto')
       $('budget').innerHTML =
         (target === 'unlimited'
-          ? '<div class="chips" id="unlimitedChips"><button type="button" class="chip" data-upct="0">0% 免费 $0</button><button type="button" class="chip" data-upct="50">50% 五折</button><button type="button" class="chip" data-upct="100">100% API 原价</button></div>' +
-            input('unlimitedFactorPct', '实付价格比例（相对官方 API 标价 %）', String(initialPct), '0 = $0 免费，100 = API 原价') +
-            '<p class="tiny">免费/无限包月填 0（在前沿图左侧计 $0）；无用量查询接口的按量/折扣 API 填 100 或实际折扣比例，不因 TTL 过期停用并按真实折算价排布前沿。</p>'
+          ? priceChips('unlimitedChips', 'upct', [0, 50, 100]) +
+            input(
+              'unlimitedFactorPct',
+              priceLabel(),
+              String(initialPct),
+              t('0 = $0 免费，100 = API 原价', '0 for free, 100 for full price')
+            ) +
+            `<p class="tiny">${t(
+              '免费或无限包月填 0，图中计为 $0。按量或折扣 API 填 100 或实际支付比例。此绑定按填写的价格绘图，不会因余额读数过期而停用。',
+              'Use 0 for free or unlimited plans. For paid APIs, enter 100 or the percentage you pay. The chart uses this rate even without recent balance data.'
+            )}</p>`
           : '') +
-        (budget ? '<label><input id="editBudget" type="checkbox">更新这个共享预算</label>' : '') +
+        (budget
+          ? `<label><input id="editBudget" type="checkbox">${t('更新这个共享预算', 'Edit this shared budget')}</label>`
+          : '') +
         '<div id="budgetForm"></div>'
       if (target === 'unlimited') {
         const updateUnlimitedBtn = () => {
@@ -373,9 +459,14 @@ export function setupBindings(refresh) {
       try {
         await ask('bind', inputData)
         await refresh()
-        if ($('bind')) notice('本机绑定已保存。', 'ok')
+        if ($('bind')) notice(t('本机绑定已保存。', 'Quota link saved.'), 'ok')
       } catch {
-        fail('保存失败。请检查策略、写入权限并刷新。')
+        fail(
+          t(
+            '保存失败。请检查策略、写入权限并刷新。',
+            'Could not save. Check the policy and write permissions, then refresh.'
+          )
+        )
       }
     }
 
@@ -388,44 +479,66 @@ export function setupBindings(refresh) {
         const saved = pricingPolicy.pools?.[pool] ?? {}
         $('pricingError').hidden = true
         const statusText = resolved
-          ? `当前折算 ${(resolved.factor * 100).toFixed(2)}%${resolved.weeklyApiEquivUSD != null ? ' · 周等效 $' + Math.round(resolved.weeklyApiEquivUSD) : ''} · ${pricingSourceLabel(resolved.source, resolved.observedPct)}${resolved.tierDetected ? '（已自动识别等级）' : ''}`
-          : '未在当前目录启用，保存后将在下次命中时生效。'
+          ? [
+              t('当前折算 ', 'Rate ') + (resolved.factor * 100).toFixed(2) + '%',
+              resolved.weeklyApiEquivUSD != null
+                ? t('周等效 $', 'Weekly API capacity $') +
+                  Math.round(resolved.weeklyApiEquivUSD).toLocaleString(locale)
+                : '',
+              pricingSourceLabel(resolved.source, resolved.observedPct),
+              resolved.tierDetected ? t('已自动识别等级', 'Plan detected') : ''
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : t(
+              '未在当前目录启用，保存后将在下次命中时生效。',
+              'This pool is inactive. Saved rates apply the next time it is used.'
+            )
         if (cat) {
+          const defaultLabel = cat.tiers.find((tier) => tier.id === cat.defaultTier)?.label ?? cat.defaultTier
           const tierOpts = [
-            ['auto', '自动识别 / 默认 (' + cat.tiers.find((t) => t.id === cat.defaultTier)?.label + ')'],
-            ...cat.tiers.map((t) => [t.id, t.label])
+            ['auto', t('自动识别 / 默认', 'Auto / default') + ' (' + defaultLabel + ')'],
+            ...cat.tiers.map((tier) => [tier.id, tier.label])
           ]
           $('pricingForm').innerHTML =
             `<p class="tiny">${html(statusText)}</p>` +
-            select('tierSelect', '订阅等级', tierOpts, saved.tier ?? 'auto') +
+            select('tierSelect', t('订阅等级', 'Plan'), tierOpts, saved.tier ?? 'auto') +
             '<div class="pair">' +
             input(
               'monthlyUSD',
-              '自定义月费 (USD)',
+              t('自定义月费 (USD)', 'Monthly fee (USD)'),
               saved.monthlyUSD != null ? String(saved.monthlyUSD) : '',
-              resolved?.monthlyUSD != null ? String(resolved.monthlyUSD) : '留空按档位'
+              resolved?.monthlyUSD != null ? String(resolved.monthlyUSD) : t('留空按档位', 'Plan default')
             ) +
             input(
               'factorPct',
-              '自定义折算比例 (%)',
+              t('自定义折算比例 (%)', 'Custom rate (%)'),
               saved.factor != null ? String(Number((saved.factor * 100).toFixed(2))) : '',
-              '留空自动计算'
+              t('留空自动计算', 'Auto')
             ) +
-            '</div><p class="tiny">例如公司报销的有限订阅可填 0（保留有限额度保护，仅将实付单价设为 $0）。留空则按套餐费 ÷ 周等效容量自动折算。</p>'
+            `</div><p class="tiny">${t(
+              '例如公司报销的有限订阅可填 0，实付单价为 $0，仍保留额度保护。折算比例留空则按套餐周费 ÷ 周等效 API 容量自动计算。',
+              'For a reimbursed plan, enter 0 to show $0 while keeping quota limits. Leave the rate blank to divide the weekly fee by the weekly API capacity.'
+            )}</p>`
         } else {
           $('pricingForm').innerHTML =
             `<p class="tiny">${html(statusText)}</p>` +
             input(
               'factorPct',
-              'API 折扣比例 (%)',
+              t('API 折扣比例 (%)', 'Rate (% of API price)'),
               saved.factor != null ? String(Number((saved.factor * 100).toFixed(2))) : '',
-              '100（原价）'
+              t('100（原价）', '100 (full price)')
             ) +
-            '<p class="tiny">默认 100% 即 API 标价；若使用折扣网关或企业合约价，可填如 30 表示 0.3× API 价。</p>'
+            `<p class="tiny">${t('默认 100% 即 API 标价。使用折扣网关或企业合约价时可填 30，表示实付 3 折。', 'The default is 100% of the API price. Enter 30 if your gateway or contract charges 30% of that price.')}</p>`
         }
         $('calActions').innerHTML =
           resolved?.observedPct > 0
-            ? `<button id="clearCal" class="btn">清除 ${html(label(pool))} 本机校准样本 (${resolved.observedPct}%)</button>`
+            ? `<button id="clearCal" class="btn">${html(
+                t(
+                  `清除 ${label(pool)} 本机校准样本 (${resolved.observedPct}%)`,
+                  `Clear ${label(pool)} samples (${resolved.observedPct}%)`
+                )
+              )}</button>`
             : ''
         if ($('clearCal')) {
           $('clearCal').onclick = async () => {
@@ -433,9 +546,9 @@ export function setupBindings(refresh) {
             try {
               await ask('clearCalibration', { pool })
               await refresh()
-              notice('已清除该池的本机校准缓存。', 'ok')
+              notice(t('已清除该池的本机校准缓存。', 'Local calibration data cleared for this pool.'), 'ok')
             } catch {
-              notice('清除校准缓存失败。', 'warn')
+              notice(t('清除校准缓存失败。', 'Could not clear calibration data.'), 'warn')
             }
           }
         }
@@ -458,7 +571,10 @@ export function setupBindings(refresh) {
             const m = Number(mStr)
             if (!Number.isFinite(m) || m < 0 || m > 100000) {
               feedback.hidden = false
-              feedback.textContent = '月费须为 0 到 100000 的数字。'
+              feedback.textContent = t(
+                '月费须为 0 到 100000 的数字。',
+                'Enter a monthly fee from $0 to $100,000.'
+              )
               return
             }
             payload.monthlyUSD = m
@@ -469,7 +585,10 @@ export function setupBindings(refresh) {
           const pct = Number(fStr)
           if (!Number.isFinite(pct) || pct < 0 || pct > 10000) {
             feedback.hidden = false
-            feedback.textContent = '折算比例须为 0 到 10000 之间的百分数。'
+            feedback.textContent = t(
+              '折算比例须为 0 到 10000 之间的百分数。',
+              'Enter a rate from 0% to 10,000%.'
+            )
             return
           }
           payload.factor = Number((pct / 100).toPrecision(6))
@@ -478,11 +597,11 @@ export function setupBindings(refresh) {
         try {
           await ask('pricing', payload)
           await refresh()
-          notice('套餐与价格折算已保存。', 'ok')
+          notice(t('套餐与价格折算已保存。', 'Plan and pricing saved.'), 'ok')
         } catch {
           $('savePricing').disabled = false
           feedback.hidden = false
-          feedback.textContent = '保存失败，请刷新后重试。'
+          feedback.textContent = t('保存失败，请刷新后重试。', 'Could not save. Refresh and try again.')
         }
       }
 
@@ -491,10 +610,10 @@ export function setupBindings(refresh) {
         try {
           await ask('pricing', { revision: data.policy.revision, pool: selectedPricingPool, clear: true })
           await refresh(true)
-          notice('已恢复该池的默认折算配置。', 'ok')
+          notice(t('已恢复该池的默认折算配置。', 'Default pricing restored for this pool.'), 'ok')
         } catch {
           $('resetPricing').disabled = false
-          notice('恢复失败，请刷新后重试。', 'warn')
+          notice(t('恢复失败，请刷新后重试。', 'Could not reset pricing. Refresh and try again.'), 'warn')
         }
       }
     }
@@ -504,14 +623,27 @@ export function setupBindings(refresh) {
       const saved = scopeOverrides[selectedPriceScope]
       const parent = ancestorScopeFactor(selectedPriceScope, scopeOverrides)
       $('scopeError').hidden = true
-      $('scopeFactorPct').value = saved?.factor != null ? String(Number((saved.factor * 100).toFixed(2))) : ''
+      const savedPct = saved?.factor != null ? String(Number((saved.factor * 100).toFixed(2))) : ''
+      $('scopeFactorPct').value = savedPct
       $('clearScopePrice').disabled = saved == null
-      $('scopePriceHint').textContent =
-        saved?.factor != null
-          ? `当前已自定义：${Number((saved.factor * 100).toFixed(2))}%（直接覆盖所属池默认折算价）。`
-          : parent != null
-            ? `当前继承上层自定义：${Number((parent * 100).toFixed(2))}%。填写新比例可单独覆盖此路径。`
-            : '当前未单独覆写，继承所属额度池折算价（不限额池默认为 0% / $0）。'
+      const hint = $('scopePriceHint')
+      if (saved?.factor != null) {
+        hint.textContent = t(
+          `当前自定义价格为 ${savedPct}%，覆盖所属池的默认折算价。`,
+          `The custom rate of ${savedPct}% overrides the pool rate.`
+        )
+      } else if (parent != null) {
+        const parentPct = Number((parent * 100).toFixed(2))
+        hint.textContent = t(
+          `当前继承上层自定义价格 ${parentPct}%。填写新比例可单独覆盖此路径。`,
+          `This path inherits ${parentPct}% from its parent. Enter a rate to override it.`
+        )
+      } else {
+        hint.textContent = t(
+          '当前未单独覆写，继承所属额度池折算价（不限额池默认为 0% / $0）。',
+          'Uses the pool rate. Unlimited pools default to 0% ($0).'
+        )
+      }
     }
     $('priceScope').onchange = loadScopePrice
     loadScopePrice()
@@ -532,7 +664,10 @@ export function setupBindings(refresh) {
         const pct = Number(rawStr)
         if (!Number.isFinite(pct) || pct < 0 || pct > 10000) {
           feedback.hidden = false
-          feedback.textContent = '比例须为 0 到 10000 之间的百分数（0 = $0，100 = API 原价）。'
+          feedback.textContent = t(
+            '比例须为 0 到 10000 之间的百分数（0 = $0，100 = API 原价）。',
+            'Enter a percentage from 0 to 10,000. Use 0 for free or 100 for the full API price.'
+          )
           return
         }
         factor = Number((pct / 100).toPrecision(6))
@@ -541,16 +676,25 @@ export function setupBindings(refresh) {
       try {
         await ask('pricing', { revision: data.policy.revision, scope: selectedPriceScope, factor })
         await refresh(false)
-        notice(
-          factor == null
-            ? `已清除 ${selectedPriceScope} 的自定义价格。`
-            : `已将 ${selectedPriceScope} 设为 ${Number((factor * 100).toFixed(2))}% 折算价。`,
-          'ok'
-        )
+        if (factor == null) notice(clearPriceNotice(selectedPriceScope), 'ok')
+        else {
+          const pct = Number((factor * 100).toFixed(2))
+          notice(
+            t(
+              `已将 ${selectedPriceScope} 设为 ${pct}% 折算价。`,
+              `Set ${selectedPriceScope} to ${pct}% of the API price.`
+            ),
+            'ok'
+          )
+        }
       } catch (err) {
         $('saveScopePrice').disabled = false
         feedback.hidden = false
-        feedback.textContent = err?.message || '保存路径价格失败，请刷新后重试。'
+        const message = err?.message && translateMessage(err.message)
+        feedback.textContent =
+          message && (isZh || !/\p{Script=Han}/u.test(message))
+            ? message
+            : t('保存路径价格失败，请刷新后重试。', 'Could not save the rate. Refresh and try again.')
       }
     }
 
@@ -559,10 +703,10 @@ export function setupBindings(refresh) {
       try {
         await ask('pricing', { revision: data.policy.revision, scope: selectedPriceScope, factor: null })
         await refresh(false)
-        notice(`已清除 ${selectedPriceScope} 的自定义价格。`, 'ok')
+        notice(clearPriceNotice(selectedPriceScope), 'ok')
       } catch {
         $('clearScopePrice').disabled = false
-        notice('清除失败，请刷新后重试。', 'warn')
+        notice(clearPriceError(), 'warn')
       }
     }
 
@@ -575,10 +719,10 @@ export function setupBindings(refresh) {
         try {
           await ask('pricing', { revision: data.policy.revision, scope: targetScope, factor: null })
           await refresh(false)
-          notice(`已清除 ${targetScope} 的自定义价格。`, 'ok')
+          notice(clearPriceNotice(targetScope), 'ok')
         } catch {
           btn.disabled = false
-          notice('清除失败，请刷新后重试。', 'warn')
+          notice(clearPriceError(), 'warn')
         }
       }
     }

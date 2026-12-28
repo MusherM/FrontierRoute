@@ -1,8 +1,10 @@
-# ![Frontier Route](assets/cover.png)
-
 中文：[README_zh.md](README_zh.md) · [Install in Orca](https://orca.dev/plugins/musherm/frontierroute) · [Try a batch](#try-it) · [Upgrade](#upgrade)
 
+# ![Frontier Route](assets/cover.png)
+
 Frontier Route helps you choose a model and reasoning effort for each local Orca task. Compare benchmark scores with estimated costs, pin choices per project, and use spare subscription quota before it resets.
+
+The sidebar follows Orca’s language. Use the globe in the header to choose English or Simplified Chinese. The chart shows estimated costs in US dollars per task for General and per suite for Code, Terminal and Reasoning.
 
 ## Install
 
@@ -13,7 +15,7 @@ orca plugin install musherm.frontier-route --catalog community
 ```
 
 1. Review the trusted worker, sidebar and workspace read access. If the CLI asks for approval, run the exact `--approve` command it prints.
-2. Open **Frontier Route** and select **接入** in the right sidebar. On macOS or Linux, run the displayed command to link the [`$frontier-route` skill](skills/frontier-route/SKILL.md).
+2. Open **Frontier Route** and select **Setup** in the right sidebar. On macOS or Linux, run the displayed command to link the [`$frontier-route` skill](skills/frontier-route/SKILL.md).
 3. Open a new coordinator session in the project you want to use and try this prompt.
 
 > Use `$frontier-route` to plan one medium coding task. Show the recommendation only.
@@ -47,7 +49,7 @@ orca plugin install .
 
 ### Upgrade
 
-**v0.5.0 replaces the v0.4.4 MCP tool with the skill and CLI.** Your project settings and local pricing and quota policies carry over. You can disconnect the old tool under **接入** before updating. The new version ignores the old registration.
+**v0.5.0 replaces the v0.4.4 MCP tool with the skill and CLI.** Your project settings and local pricing and quota policies carry over. You can disconnect the old tool in the old sidebar’s **接入** tab before updating. The new version ignores the old registration.
 
 For an existing GitHub installation, run the following command.
 
@@ -55,13 +57,13 @@ For an existing GitHub installation, run the following command.
 orca plugin update musherm.frontier-route
 ```
 
-Open **接入** to link the skill. If `~/.agents/skills/frontier-route` points to an older installation, update the link to the path shown there. Start a new coordinator session.
+Open **Setup** to link the skill. If `~/.agents/skills/frontier-route` points to an older installation, update the link to the path shown there. Start a new coordinator session.
 
 When migrating from the MCP tool `frontier_plan`, pass the `jobs` array directly to [`batch`](#try-it) without the surrounding object. Existing `batch --file` commands still work.
 
 ## Choose models for a project
 
-In **试排**, choose a benchmark for general work, coding, terminal tasks or reasoning. Hover over a point to see its model and reasoning effort. The Pareto frontier shows how much more you would pay to reach a higher score.
+In **Plan**, choose a benchmark for general work, coding, terminal tasks or reasoning. Hover over a point to see its model and reasoning effort. The Pareto frontier shows how much more you would pay to reach a higher score.
 
 | Compare cost and score | Pin a model to a difficulty |
 | --- | --- |
@@ -69,15 +71,15 @@ In **试排**, choose a benchmark for general work, coding, terminal tasks or re
 
 The chart marks up to three choices. **Easy** favors the lowest cost, including unlimited routes at `$0`. **Medium** balances score and cost. **Hard** favors the highest available score.
 
-Select a tier card, then click an eligible point to save that choice to **`.frontier-route.json`** in the project root. The CLI reads it automatically. Reset a single tier or all three to return to automatic selection. If you use a gateway such as Pi, first assign it a quota source under **额度**.
+Select a tier card, then click an eligible point to save that choice to **`.frontier-route.json`** in the project root. The CLI reads it automatically. Reset a single tier or all three to return to automatic selection. If you use a gateway such as Pi, first assign it a quota source under **Quota**.
 
 <details>
 <summary>How the chart handles pricing and tier order</summary>
 
 Each benchmark has a fixed frontier for the selected cost view. The left side separates `$0` routes from the logarithmic dollar scale. Use the chart menu to switch price views and hover over the help button for the formula and current multipliers.
 
-- **套餐折算** (`effective`, default) starts unlimited routes at `$0`. For subscriptions, the conversion factor is `weekly fee ÷ weekly API-equivalent capacity × model multiplier`. Metered API budgets use the full list price or your configured discount.
-- **API 原价** (`api`) uses the published API cost of each benchmark task or suite.
+- **Effective cost** (`effective`, default) starts unlimited routes at `$0`. For subscriptions, the conversion factor is `weekly fee ÷ weekly API-equivalent capacity × model multiplier`. Metered API budgets use the full list price or your configured discount.
+- **API price** (`api`) uses the published API cost of each benchmark task or suite.
 
 The chart, worker and router keep both cost and score in order (`easy ≤ medium ≤ hard`). Neighboring tiers can share a point. The chart dims points that would break the order. The worker saves the file atomically.
 
@@ -103,7 +105,7 @@ Read `plans` in input order. Each `worker` decision includes the agent, full mod
 
 **If you have several subscriptions, this setting helps use quota before it resets and saves capacity on plans that are running low.** A reset is when the provider starts a new usage period and refreshes the allowance for that period.
 
-The **周期余量调度** switch below the three tier cards is on by default. Turn it off to follow the chart. To keep just one tier fixed, pin that tier on the chart.
+The **Quota balancing** switch below the three tier cards is on by default. Turn it off to follow the chart. To keep just one tier fixed, pin that tier on the chart.
 
 For each job, the planner first chooses a model from the chart and project settings. It then looks for another subscription with substantially more headroom and a model that meets the score requirements. **The switch applies to this job only.** Each account keeps its own quota. The chart, tier badges and project file stay unchanged. The planner checks again for the next job.
 
@@ -130,9 +132,9 @@ A switch can also **protect a plan that may run out early**. For example, two pl
 
 ### Which choices stay in place?
 
-- A switch requires automatic mode and two different, available, metered subscriptions. It skips usable project pins, explicit `agent`, `model` or `effort` constraints, unlimited routes, pay-as-you-go API budgets and the **API 原价** view. Ordinary fallback for unavailable quota works independently.
+- A switch requires automatic mode and two different, available, metered subscriptions. It skips usable project pins, explicit `agent`, `model` or `effort` constraints, unlimited routes, pay-as-you-go API budgets and the **API price** view. Ordinary fallback for unavailable quota works independently.
 - An easy or medium candidate must score at least **95%** of the original model's benchmark score. Hard requires **97%**. Medium must also reach the easy baseline, and hard must reach the medium baseline. Using available quota can mean a higher effective cost or a slightly lower score.
-- The card's **本次改用** line and the launch arguments show this job's choice. The CLI returns it in `route` and `args`. A switch also includes the chart pick in `baseRoute` and an explanation in `cycleShift.reason`.
+- The card's **This job uses** line and the launch arguments show this job's choice. The CLI returns it in `route` and `args`. A switch also includes the chart pick in `baseRoute` and an explanation in `cycleShift.reason`.
 - To compare results, run the same `plan` twice, adding `--no-cycle-balance` the second time. For an individual batch item, set `"cycleBalance": false`. The sidebar switch saves the local `pricing.cycleBalance` setting across projects using that profile.
 
 <details>
@@ -156,6 +158,8 @@ See [quota and reset timing](lib/pricing.mjs) and [model selection](lib/router.m
 ## CLI reference
 
 Run these examples from the plugin root. Use `--project` to select the target project.
+
+Help and terminal summaries follow the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. Try `LC_ALL=en_US.UTF-8 node cli.mjs --help` for English or `LC_ALL=zh_CN.UTF-8 node cli.mjs --help` for Chinese. Changing the language preserves JSON decisions, launch arguments and exit codes.
 
 ```sh
 node cli.mjs scan --generic --source orca
@@ -204,21 +208,21 @@ The CLI writes the `plans` array to stdout in input order. Exit code 0 means com
 
 Native Codex and Claude Code use their own subscription windows. Antigravity tracks Gemini separately from third-party models. Scoped Claude family windows apply alongside shared windows. Each route uses its tightest applicable window. Subscription snapshots expire after 10 minutes or at reset.
 
-In **额度**, assign a quota source to API gateways such as Pi before using them for automatic routing. The planner resolves bindings in this order.
+In **Quota**, assign a quota source to API gateways such as Pi before using them for automatic routing. The planner resolves bindings in this order.
 
 1. Exact `agent/model`
 2. Longest matching `agent/provider/*` prefix
 3. Agent ID
 4. Native detection
 
-Use `unlimited` for a route with no usage limit or usage API. The effective cost defaults to `$0`. In **额度**, set a percentage of the API list price per agent, gateway prefix or model. For example, use `100%` for full price, `30%` for a discounted gateway or `0%` for a free route. The sidebar saves these factors under `pricing.scopes`.
+Use `unlimited` for a route with no usage limit or usage API. The effective cost defaults to `$0`. In **Quota**, set a percentage of the API list price per agent, gateway prefix or model. For example, use `100%` for full price, `30%` for a discounted gateway or `0%` for a free route. The sidebar saves these factors under `pricing.scopes`.
 
 <details>
 <summary>How plan prices adapt to local usage</summary>
 
 1. **Bundled estimates.** [data/pricing.json](data/pricing.json) contains plan fees, estimated weekly API-equivalent capacities and model multipliers for Codex, Claude, Antigravity (separate Gemini and third-party pools) and MiniMax. Frontier Route detects plan tiers such as Codex `pro` and `plus` from `orca account list` and CodexBar. If CodexBar is unavailable, it uses the bundled estimates and shows a hint in the sidebar.
 2. **Local calibration.** With CodexBar installed, Frontier Route reads daily API-equivalent spend from `codexbar cost --days 7 --format json` and discards project paths and session details in memory. It compares the totals with changes in weekly quota usage and saves observations in `~/.config/frontier-route/calibration.json`. Bayesian smoothing blends these observations with the estimates to limit fluctuations at low usage and reflect sustained changes in cache hit rates or provider limits.
-3. **Manual adjustments.** The **额度** tab and `policy.json` let you adjust the plan, monthly fee, weekly capacity and price factors. You can set a company-paid subscription to `0%` or a discounted gateway to `30%`. Profile settings also support model multipliers.
+3. **Manual adjustments.** The **Quota** tab and `policy.json` let you adjust the plan, monthly fee, weekly capacity and price factors. You can set a company-paid subscription to `0%` or a discounted gateway to `30%`. Profile settings also support model multipliers.
 
 </details>
 

@@ -1,3 +1,4 @@
+import { englishReason, englishUsage } from '../lib/messages.mjs'
 import {
   $,
   html,
@@ -17,6 +18,7 @@ import {
   canAssignTier,
   tierOrderError
 } from './common.mjs'
+import { t, isZh, locale, translateMessage, onLocaleChange } from './i18n.mjs'
 import { chartSVG } from './chart.mjs'
 import { setupBindings } from './quota.mjs'
 
@@ -36,7 +38,8 @@ let tab = 'plan',
 const viewCache = new Map()
 let cacheEpoch = ''
 
-const unit = () => (job.bench === 'general' ? '题' : '套')
+const unit = () => (job.bench === 'general' ? t('题', 'task') : t('套', 'suite'))
+const effort = (value) => value ?? t('默认', 'default')
 const setText = (id, value) => {
   $(id).textContent = value
 }
@@ -55,23 +58,19 @@ function reportLog(level, event, data = null, ms = null) {
 }
 
 function formatLogEntry(e) {
-  const t = typeof e.ts === 'string' && e.ts.length >= 23 ? e.ts.slice(11, 23) : ''
+  const time = typeof e.ts === 'string' && e.ts.length >= 23 ? e.ts.slice(11, 23) : ''
   const lvl = String(e.level ?? 'info').toUpperCase()
   const ms = e.ms != null ? ` ${e.ms}ms` : ''
   const extra =
     e.data && typeof e.data === 'object'
       ? Object.entries(e.data)
           .filter(([, v]) => v !== undefined && v !== null && v !== '')
-          .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+          .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : translateMessage(String(v))}`)
           .join(' ')
       : ''
-  return `[${t}] ${lvl} ${e.scope ?? ''} ${e.event ?? ''}${ms}${extra ? ' ' + extra : ''}`.trim()
+  return `[${time}] ${lvl} ${e.scope ?? ''} ${e.event ?? ''}${ms}${extra ? ' ' + extra : ''}`.trim()
 }
 
-const viewMeta = [
-  { id: 'effective', short: '套餐折算', badge: '默认', desc: '固定用户前沿：无限=$0，订阅按套餐与校准折算' },
-  { id: 'api', short: 'API 原价', badge: '', desc: '官方评测任务总成本，便于原图对照' }
-]
 const checkSvg =
   '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>'
 const shiftSvg =
@@ -83,7 +82,28 @@ function closeViewMenu() {
   $('pricingHelpBtn')?.parentElement?.classList.remove('open')
 }
 
+function priceFactor(p) {
+  const rate = (p.factor * 100).toFixed(2) + '%'
+  if (!p.weeklyApiEquivUSD) return rate
+  const amount = '$' + Math.round(p.weeklyApiEquivUSD)
+  return rate + t('（周等效 ' + amount + '）', ' (' + amount + '/week equivalent)')
+}
+
 function renderViewMenu() {
+  const viewMeta = [
+    {
+      id: 'effective',
+      short: t('套餐折算', 'Effective cost'),
+      badge: t('默认', 'Default'),
+      desc: t('无限额度默认按 $0 计，订阅按套餐与本机用量折算', 'Uses plan fees and local usage. Unlimited routes start at $0.')
+    },
+    {
+      id: 'api',
+      short: t('API 原价', 'API price'),
+      badge: '',
+      desc: t('官方评测任务总成本，便于对照原图', 'Compare published benchmark costs.')
+    }
+  ]
   const current = (data?.result?.costView ?? job.costView) === 'api' ? 'api' : 'effective'
   const meta = viewMeta.find((v) => v.id === current) ?? viewMeta[0]
   setText('viewMenuLabel', meta.short)
@@ -101,29 +121,20 @@ function renderViewMenu() {
       pools
         .map(
           (p) =>
-            `<p><strong>${html(label(p.pool))}</strong>：${(p.factor * 100).toFixed(2)}%${p.weeklyApiEquivUSD ? '（周等效 $' + Math.round(p.weeklyApiEquivUSD) + '）' : ''} · ${html(pricingSourceLabel(p.source, p.observedPct))}</p>`
+            `<p><strong>${html(label(p.pool))}</strong> · ${priceFactor(p)} · ${html(pricingSourceLabel(p.source, p.observedPct))}</p>`
         )
         .join('') +
       '</div>'
     : ''
   $('pricingTooltip').innerHTML =
-    `<p><strong>套餐折算（默认）</strong>：无限额度计 <strong>$0</strong>；订阅 = 任务 API 成本 × (套餐周费 ÷ 周等效 API 容量) × 模型倍率（有 CodexBar 时按本机实测自动校准，否则回退 pricing.json）；按量 API 计 100% 标价。点位坐标稳定不变。</p>` +
-    `<p><strong>API 原价</strong>：官方评测单任务/整套任务总成本（含思考 token 与多轮调用），便于对照官方图。</p>` +
-    `<p>开启<strong>周期余量调度</strong>后，自动档可以临时改用其他订阅。图上保留原推荐。「API 原价」视图暂停这项调度。</p>` +
-    poolHtml
-}
-
-function costNote(p) {
-  if (!p) return ''
-  const v = data?.result?.costView ?? job.costView
-  const active = p.cost === 0 ? '$0 无限' : cost(p.cost) + '/' + unit()
-  if (v === 'api' || p.apiCost == null) return active
-  const src = pricingSourceLabel(p.pricing?.source, p.pricing?.observedPct)
-  const scarcity =
-    v === 'scarcity' && p.pricing?.scarcityMultiplier != null && p.cost > 0
-      ? ' · 稀缺×' + p.pricing.scarcityMultiplier
-      : ''
-  return `${active}（原API ${cost(p.apiCost)}${src ? ' · ' + src : ''}${scarcity}）`
+    t(
+      `<p><strong>套餐折算（默认）</strong>按 <strong>$0</strong> 计算无限额度。订阅费用 = 任务 API 成本 × (套餐周费 ÷ 周等效 API 容量) × 模型倍率。有 CodexBar 时按本机实测自动校准，否则使用 pricing.json。按量 API 默认计 100% 标价。</p>
+       <p><strong>API 原价</strong>显示官方评测单项或整套任务的总成本，包含思考 token 与多轮调用。</p>
+       <p>开启<strong>周期余量调度</strong>后，自动档可以临时改用其他订阅。图上保留原推荐。「API 原价」视图暂停这项调度。</p>`,
+      `<p><strong>Effective cost (default)</strong> starts unlimited routes at <strong>$0</strong>. Subscription cost = API cost × (weekly fee ÷ weekly API capacity) × model multiplier. CodexBar calibrates the estimate using local usage. Otherwise, pricing.json supplies the estimates. Metered APIs default to full price.</p>
+       <p><strong>API price</strong> shows the published cost per task or suite, including reasoning tokens and multiple calls.</p>
+       <p><strong>Quota balancing</strong> can switch subscriptions for an automatic tier while keeping the chart unchanged. API price mode pauses balancing.</p>`
+    ) + poolHtml
 }
 
 function renderChart() {
@@ -141,9 +152,10 @@ function renderChart() {
     costView
   })
   $('zoom').setAttribute('aria-pressed', String(zoom))
-  setText('zoom', zoom ? '显示全图' : '聚焦达标')
-  const axisSuffix = data.plot.some((p) => p.cost === 0) && costView !== 'api' ? '$0+对数轴' : '对数轴'
-  setText('label', data.result.suite + ' · 美元/' + unit() + ' · ' + axisSuffix)
+  setText('zoom', zoom ? t('显示全图', 'Show all') : t('聚焦达标', 'Focus'))
+  const hasFree = data.plot.some((p) => p.cost === 0) && costView !== 'api'
+  const axis = hasFree ? t('$0+对数轴', '$0 + log') : t('对数轴', 'log scale')
+  setText('label', data.result.suite + ' · ' + t('美元', 'USD') + '/' + unit() + ' · ' + axis)
   hideTip()
 }
 
@@ -159,7 +171,7 @@ function showTip(point, eventOrEl) {
   const ref = data.result.reference
   const p = point === -1 ? ref : data.plot[point]
   if (!p || !tip || !wrap) return hideTip()
-  tip.textContent = `${p.name} · ${p.effort ?? '默认'}`
+  tip.textContent = `${p.name} · ${effort(p.effort)}`
   tip.hidden = false
   const box = wrap.getBoundingClientRect()
   let x, y
@@ -184,7 +196,7 @@ function showTip(point, eventOrEl) {
 async function assignTierPoint(point) {
   if (busy || !data || !point) return
   if (!point.eligible) {
-    notice('该点低于质量门槛或额度不可用，无法分配给路由档位。', 'warn')
+    notice(t('该点低于质量门槛或额度不可用，无法分配给路由档位。', 'This model falls below the score threshold or lacks quota.'), 'warn')
     return
   }
   if (!canAssignTier(point, activeTier, data.tiers)) {
@@ -192,7 +204,7 @@ async function assignTierPoint(point) {
     return
   }
   if (!data.project?.dir) {
-    notice('当前未聚焦本地项目目录，无法写入 .frontier-route.json。', 'warn')
+    notice(t('当前未聚焦本地项目目录，无法写入 .frontier-route.json。', 'Open a local project to save .frontier-route.json.'), 'warn')
     return
   }
   const tier = activeTier
@@ -209,9 +221,16 @@ async function assignTierPoint(point) {
     })
     viewCache.clear()
     await load(false, true)
-    notice(`已将「${levels[tier]}${suites[benchKey]}」设为 ${point.name} ${point.effort ?? '默认'}，并写入项目 .frontier-route.json。`, 'ok')
+    const model = point.name + ' ' + effort(point.effort)
+    notice(
+      t(
+        `已将「${levels[tier]}${suites[benchKey]}」设为 ${model}，并写入项目 .frontier-route.json。`,
+        `Pinned ${model} for ${suites[benchKey]} · ${levels[tier]} in .frontier-route.json.`
+      ),
+      'ok'
+    )
   } catch (err) {
-    notice(err?.message || '保存项目路由失败，请刷新后重试。', 'warn')
+    notice(err?.message ? translateMessage(err.message) : t('保存项目路由失败，请刷新后重试。', 'Could not save this tier. Refresh and try again.'), 'warn')
   } finally {
     busy = false
   }
@@ -230,11 +249,19 @@ async function resetTierOverride(tier = null) {
     viewCache.clear()
     await load(false, true)
     notice(
-      tier ? `已将「${levels[tier]}${suites[job.bench]}」恢复为自动前沿。` : `已将${suites[job.bench]}全部三档恢复为自动前沿。`,
+      tier
+        ? t(
+            `已将「${levels[tier]}${suites[job.bench]}」恢复为自动前沿。`,
+            `Reset ${suites[job.bench]} · ${levels[tier]} to automatic selection.`
+          )
+        : t(
+            `已将${suites[job.bench]}全部三档恢复为自动前沿。`,
+            `Reset all three ${suites[job.bench]} tiers to automatic selection.`
+          ),
       'ok'
     )
   } catch {
-    notice('恢复自动前沿失败，请刷新后重试。', 'warn')
+    notice(t('恢复自动前沿失败，请刷新后重试。', 'Could not reset the tier. Refresh and try again.'), 'warn')
   } finally {
     busy = false
   }
@@ -290,49 +317,103 @@ $('zoom').onclick = () => {
 
 function renderCalHint() {
   const hints = []
-  if (data?.project?.error) hints.push(data.project.error)
+  if (data?.project?.error) hints.push(translateMessage(data.project.error))
   if (data?.calibrationHint && (data?.result?.costView ?? job.costView) !== 'api')
-    hints.push(data.calibrationHint)
+    hints.push(translateMessage(data.calibrationHint))
   $('calHint').hidden = !hints.length
   if (!hints.length) return
   $('calHint').innerHTML =
-    `${html(hints.join(' '))} <button type="button" class="link-btn" id="jumpPricing">调整套餐/折算</button>`
+    `${html(hints.join(' '))} <button type="button" class="link-btn" id="jumpPricing">${t('调整套餐/折算', 'Edit pricing')}</button>`
   $('jumpPricing').onclick = () => {
     tab = 'quota'
     paintTab()
   }
 }
 
+function cycleUsage(pool) {
+  if (!isZh) return englishUsage(pool)
+  const amount = pool.spotlightRemaining ?? pool.remaining
+  return pool.windowKind + '额度剩 ' + amount + '%' + (pool.countdown ? '，' + pool.countdown + '后重置' : '')
+}
+
+function shiftExplanation(shift) {
+  return isZh ? shift.reason : englishReason({ cycleShift: shift }, label)
+}
+
 function renderCycle() {
   const enabled = data.cycleBalance !== false
   $('cycleToggle').setAttribute('aria-checked', String(enabled))
   const shifted = tierOrder.filter((tier) => data.tiers[tier]?.cycleShift)
-  let status = '本次试排保留图上的推荐。'
+  let status = t('本次试排保留图上的推荐。', 'This preview follows the chart.')
   let explanation = ''
   if (!enabled) {
-    status = '已关闭。各档按原推荐试排，仍会检查可用额度。'
+    status = t('已关闭。各档按原推荐试排，仍会检查可用额度。', 'Off. Quota checks still apply to the chart picks.')
   } else if (data.result.costView === 'api') {
-    status = '当前按 API 原价试排。切回「套餐折算」后生效。'
+    status = t('当前按 API 原价试排。切回「套餐折算」后生效。', 'Paused in API price mode. Select Effective cost to resume.')
   } else if (shifted.length) {
-    status = `本次试排，${shifted.map((t) => levels[t]).join('、')}档改用其他订阅。`
-    explanation = shifted.map((t) => `${levels[t]}档 · ${data.tiers[t].cycleShift.reason}`).join('\n')
+    const names = shifted.map((tier) => levels[tier]).join(t('、', ', '))
+    status = t(`本次试排，${names}档改用其他订阅。`, `Using another subscription for ${names} in this preview.`)
+    explanation = shifted.map((tier) =>
+      levels[tier] + t('档 · ', ' · ') + shiftExplanation(data.tiers[tier].cycleShift)
+    ).join('\n')
   } else {
     const entries = Object.values(data.tiers).filter((e) => e.route)
-    if (!entries.length) status = '暂无可用模型，请先检查额度。'
-    else if (entries.every((e) => e.source === 'project')) status = '可用档位均由项目指定，本次保留指定模型。'
+    if (!entries.length) status = t('暂无可用模型，请先检查额度。', 'No models available. Check your quotas.')
+    else if (entries.every((e) => e.source === 'project'))
+      status = t('可用档位均由项目指定，本次保留指定模型。', 'All available tiers use project pins.')
     else {
       const pools = Object.values(data.cyclePools ?? {}).filter((p) => ['surplus', 'tight'].includes(p.status))
       if (pools.length) {
         explanation = pools.map((p) =>
-          `${label(p.pool)} 的${p.windowKind}额度剩 ${p.spotlightRemaining ?? p.remaining}%` +
-          (p.countdown ? `，${p.countdown}后重置` : '') +
-          (p.status === 'surplus' ? '，余量充足。' : '，余量偏紧。')
-        ).join('\n') + '\n本次没有同时满足额度和评分要求的替换方案。'
+          label(p.pool) + t(' 的', ' · ') + cycleUsage(p) +
+          (p.status === 'surplus' ? t('，余量充足。', ' · Plenty left.') : t('，余量偏紧。', ' · Running low.'))
+        ).join('\n') + '\n' + t(
+          '本次没有同时满足额度和评分要求的替换方案。',
+          'No alternative met both the quota and score requirements.'
+        )
       }
     }
   }
   setText('cycleDesc', status)
   setText('cycleWhy', explanation)
+}
+
+function tierCost(route, view) {
+  if (route.cost === 0) return t('$0 无限', '$0 unlimited')
+  const amount = cost(route.cost) + '/' + unit()
+  if (view === 'api' || route.apiCost == null || Math.abs(route.cost - route.apiCost) <= 1e-5) return amount
+  return amount + t(' · 原', ' · API ') + cost(route.apiCost)
+}
+
+function tierCard(tier, entry, hasProject, view) {
+  const { route, cycleShift, override, source } = entry
+  const active = tier === activeTier
+  const pinned = source === 'project'
+  const badge = pinned
+    ? t('项目指定', 'Pinned')
+    : source === 'auto-fallback'
+      ? t('自动回退', 'Fallback')
+      : t('自动前沿', 'Auto')
+  const shifted = cycleShift?.to
+  const shiftLine = shifted
+    ? `<span class="cycle-shift">${shiftSvg}<span>${t('本次改用', 'This job uses')} <strong>${html(shifted.name)} ${html(effort(shifted.effort))}</strong><br>${html(agentName(shifted.agent))} · ${shifted.score.toFixed(1)} ${t('分', 'pts')} · ${cost(shifted.cost)}/${unit()}<br>${html(cycleUsage(cycleShift.toPool))}</span></span>`
+    : ''
+  const body = route
+    ? `<span class="info"><span class="name">${html(route.name)}<span class="tag">${html(effort(route.effort))}</span><span class="pill-mini${pinned ? '' : ' muted'}">${badge}</span></span>
+         <span class="stats">${html(agentName(route.agent))} · ${html(tierCost(route, view))} · ${route.time.toFixed(1)}&nbsp;${t('分钟/题', 'min/task')}</span>${shiftLine}</span>`
+    : `<span class="info"><span class="name">${t('暂缓 · 无可用组合', 'On hold · No route available')}</span><span class="stats">${html(translateMessage(entry.reason))}</span></span>`
+  const resetTitle = t(`恢复${levels[tier]}档为自动前沿`, `Reset ${levels[tier]} to automatic selection`)
+  const reset = override && hasProject
+    ? `<button class="reset-tier" type="button" data-reset-tier="${tier}" title="${html(resetTitle)}">${t('重置', 'Reset')}</button>`
+    : ''
+  return `<div class="tier-row">
+    <button class="candidate" type="button" data-tier="${tier}" aria-pressed="${active}">
+      <span class="ordinal">${tierShort[tier]}</span>
+      ${body}
+      <span class="score"><b>${route ? route.score.toFixed(1) : '--'}</b><small class="${active ? 'accent' : ''}">${levels[tier]}</small></span>
+    </button>
+    ${reset}
+  </div>`
 }
 
 function renderChoices() {
@@ -343,97 +424,78 @@ function renderChoices() {
     badge.textContent = (project.name || project.dir.split('/').at(-1)) + '/.frontier-route.json'
     badge.title = project.file || project.dir
   } else {
-    badge.textContent = '未聚焦本地项目'
-    badge.title = '打开本地 Orca 项目后可将点选结果落盘到 .frontier-route.json'
+    badge.textContent = t('未聚焦本地项目', 'No local project')
+    badge.title = t('打开本地 Orca 项目后可将点选结果落盘到 .frontier-route.json', 'Open a local Orca project to save picks to .frontier-route.json.')
   }
 
-  const hasCustom = tierOrder.some((t) => !!tiers[t]?.override)
+  const hasCustom = tierOrder.some((tier) => !!tiers[tier]?.override)
   $('resetSuite').hidden = !hasCustom || !hasProject
-  setText('bounds', '门槛 ' + result.floor + ' 分')
+  setText('bounds', t(`门槛 ${result.floor} 分`, `Min score ${result.floor}`))
   const rangeTip = {
-    easy: '点选「中等」档及左侧（费用与得分均 ≤ 中等）的可用点',
-    medium: '点选「简单」与「困难」档之间的可用点',
-    hard: '点选「中等」档及右侧（费用与得分均 ≥ 中等）的可用点'
+    easy: t('点选「中等」档及左侧（费用与得分均 ≤ 中等）的可用点', 'Choose a point at or below Medium in cost and score.'),
+    medium: t('点选「简单」与「困难」档之间的可用点', 'Choose a point between Easy and Hard.'),
+    hard: t('点选「中等」档及右侧（费用与得分均 ≥ 中等）的可用点', 'Choose a point at or above Medium in cost and score.')
   }[activeTier]
   setText(
     'pickGuide',
     hasProject
-      ? `当前编辑「${levels[activeTier]}」档：${rangeTip}，自动落盘到 .frontier-route.json。`
-      : '简单 ≤ 中等 ≤ 困难严格有序映射固定前沿；打开本地项目后可在图上点选并落盘。'
+      ? t(
+          `当前编辑「${levels[activeTier]}」档。${rangeTip}，自动保存到 .frontier-route.json。`,
+          `Editing ${levels[activeTier]}. ${rangeTip} Changes save automatically.`
+        )
+      : t(
+          '费用与评分均满足简单 ≤ 中等 ≤ 困难。打开本地项目后可在图上点选并保存。',
+          'Cost and score follow Easy ≤ Medium ≤ Hard. Open a local project to save picks.'
+        )
   )
 
   $('choices').innerHTML = tierOrder
-    .map((t) => {
-      const entry = tiers[t]
-      const r = entry?.route
-      const shift = entry?.cycleShift
-      const isActive = t === activeTier
-      const sourceBadge =
-        entry.source === 'project'
-          ? '<span class="pill-mini">项目指定</span>'
-          : entry.source === 'auto-fallback'
-            ? '<span class="pill-mini muted">自动回退</span>'
-            : '<span class="pill-mini muted">自动前沿</span>'
-      let shiftLine = ''
-      if (shift?.to) {
-        const tp = shift.toPool
-        const winText = `${tp.windowKind}额度剩 ${tp.spotlightRemaining ?? tp.remaining}%` +
-          (tp.countdown ? `，${tp.countdown}后重置` : '')
-        shiftLine = `<span class="cycle-shift">${shiftSvg}<span>本次改用 <strong>${html(shift.to.name)} ${html(shift.to.effort ?? '默认')}</strong><br>${html(agentName(shift.to.agent))} · ${shift.to.score.toFixed(1)} 分 · ${cost(shift.to.cost)}/${unit()}<br>${html(winText)}</span></span>`
-      }
-      const body = r
-        ? `<span class="info"><span class="name">${html(r.name)}<span class="tag">${html(r.effort ?? '默认')}</span>${sourceBadge}</span>
-           <span class="stats">${html(agentName(r.agent))} · ${r.cost === 0 ? '$0 无限' : cost(r.cost) + '/' + unit() + (result.costView !== 'api' && r.apiCost != null && Math.abs(r.cost - r.apiCost) > 1e-5 ? ' · 原' + cost(r.apiCost) : '')} · ${r.time.toFixed(1)} 分钟/题</span>${shiftLine}</span>
-           <span class="score"><b>${r.score.toFixed(1)}</b><small class="${isActive ? 'accent' : ''}">${levels[t]}</small></span>`
-        : `<span class="info"><span class="name">暂缓 · 无可用组合</span><span class="stats">${html(entry.reason)}</span></span>
-           <span class="score"><b>--</b><small>${levels[t]}</small></span>`
-      const resetBtn =
-        entry.override && hasProject
-          ? `<button class="reset-tier" type="button" data-reset-tier="${t}" title="恢复${levels[t]}档为自动前沿">重置</button>`
-          : ''
-      return `<div class="tier-row">
-        <button class="candidate" type="button" data-tier="${t}" aria-pressed="${isActive}">
-          <span class="ordinal">${tierShort[t]}</span>
-          ${body}
-        </button>
-        ${resetBtn}
-      </div>`
-    })
+    .map((tier) => tierCard(tier, tiers[tier], hasProject, result.costView))
     .join('')
-
   renderCycle()
 
   const argsBlocks = tierOrder
-    .map((t) => {
-      const e = tiers[t]
-      const cmd = e?.args?.length ? e.args.join(' ') : '(暂缓: ' + (e?.reason ?? '无可用路线') + ')'
-      return `${levels[t]} (${t})${e?.cycleShift ? ' [本次改用]' : ''}  ${cmd}`
+    .map((tier) => {
+      const entry = tiers[tier]
+      const cmd = entry.args?.length
+        ? entry.args.join(' ')
+        : t('(暂缓 · ', '(On hold · ') + (translateMessage(entry.reason) || t('无可用路线', 'No route available')) + ')'
+      const heading = isZh ? `${levels[tier]} (${tier})` : levels[tier]
+      return heading + (entry.cycleShift ? t(' [本次改用]', ' [switched]') : '') + '  ' + cmd
     })
     .join('\n')
 
   const poolLines = Object.values(pricing?.pools ?? {})
     .map(
       (p) =>
-        `<p class="minor">${html(label(p.pool))} · ${html(p.tierLabel)} · 系数 ${(p.factor * 100).toFixed(2)}%${p.weeklyApiEquivUSD ? '（周等效 $' + Math.round(p.weeklyApiEquivUSD) + '）' : ''} · ${html(pricingSourceLabel(p.source, p.observedPct))}</p>`
+        `<p class="minor">${html(label(p.pool))} · ${html(translateMessage(p.tierLabel))} · ${t('系数', 'Rate')} ${priceFactor(p)} · ${html(pricingSourceLabel(p.source, p.observedPct))}</p>`
     )
     .join('')
 
-  const explanation = `<p class="minor">上方帕累托前沿按静态价格口径（默认套餐折算）绘制，点位固定不变。三档严格满足 <strong>简单 ≤ 中等 ≤ 困难</strong>（费用与得分同步单调）。</p>
-    <p class="minor">手动点选后写入当前项目根目录的 <code>.frontier-route.json</code>。指定模型可用时，周期余量调度会保留该选择。若额度不足，路由器仍会在相邻档位范围内寻找可用模型。</p>
-    <p class="minor">当前口径为「${html(viewNames[result.costView] ?? '套餐折算价')}」，评测快照 ${result.snapshot}，套餐先验 ${html(pricing?.date ?? '')}。</p>`
+  const view = html(viewNames[result.costView] ?? viewNames.effective)
+  const snapshot = html(result.snapshot)
+  const date = html(pricing?.date ?? '')
+  const explanation = t(
+    `<p class="minor">图上的帕累托前沿按所选价格口径（默认套餐折算）绘制，点位固定。三档费用与得分均满足 <strong>简单 ≤ 中等 ≤ 困难</strong>。</p>
+     <p class="minor">手动点选后写入当前项目根目录的 <code>.frontier-route.json</code>。指定模型可用时，周期余量调度会保留该选择。若额度不足，路由器仍会在相邻档位范围内寻找可用模型。</p>
+     <p class="minor">当前口径为「${view}」，评测快照 ${snapshot}，套餐先验 ${date}。</p>`,
+    `<p class="minor">The chart uses the selected price view. Cost and score both follow <strong>Easy ≤ Medium ≤ Hard</strong>.</p>
+     <p class="minor">Project pins are saved in <code>.frontier-route.json</code>. Quota balancing respects these picks. If quota runs out, the planner looks for a model within the neighboring tier limits.</p>
+     <p class="minor">${view} · Benchmarks ${snapshot} · Plan estimates ${date}</p>`
+  )
 
   $('evidence').innerHTML =
-    summary('三档启动参数（供 Orca 编排调用）', `<pre>${html(argsBlocks)}</pre>`) +
-    (poolLines ? summary('当前价格折算明细', poolLines) : '') +
+    summary(t('三档启动参数（供 Orca 编排调用）', 'Orca launch arguments by tier'), `<pre>${html(argsBlocks)}</pre>`) +
+    (poolLines ? summary(t('当前价格折算明细', 'Pricing details'), poolLines) : '') +
     (result.blocked.length
       ? summary(
-          '额度限制',
+          t('额度限制', 'Quota limits'),
           result.blocked
-            .map((b) => `<p class="minor">${html(label(b.pool))} · ${html(b.reason)}</p>`)
+            .map((b) => `<p class="minor">${html(label(b.pool))} · ${html(translateMessage(b.reason))}</p>`)
             .join('')
         )
       : '') +
-    summary('路由规则与项目落盘说明', explanation)
+    summary(t('路由规则与项目落盘说明', 'Routing rules and project settings'), explanation)
 }
 
 $('choices').onclick = (e) => {
@@ -459,12 +521,33 @@ $('cycleToggle').onclick = async () => {
     await ask('pricing', { revision: data.policy.revision, cycleBalance: next })
     viewCache.clear()
     await load(false, true)
-    notice(next ? '已开启周期余量调度，自动档会在派发前比较各订阅的余量。' : '已关闭周期余量调度，按图上的推荐试排。', 'ok')
+    notice(
+      next
+        ? t('已开启周期余量调度，自动档会在派发前比较各订阅的余量。', 'Quota balancing is on. Automatic tiers compare plans before dispatch.')
+        : t('已关闭周期余量调度，按图上的推荐试排。', 'Quota balancing is off. The preview uses the chart picks.'),
+      'ok'
+    )
   } catch {
-    notice('切换周期余量调度失败，请刷新后重试。', 'warn')
+    notice(t('切换周期余量调度失败，请刷新后重试。', 'Could not change quota balancing. Refresh and try again.'), 'warn')
   } finally {
     busy = false
   }
+}
+
+function quotaWindow(kind) {
+  return {
+    session: t('会话', 'Session'),
+    weekly: t('每周', 'Weekly'),
+    monthly: t('每月', 'Monthly'),
+    'gemini-5h': 'Gemini · 5h',
+    'gemini-weekly': t('Gemini · 每周', 'Gemini · Weekly'),
+    '3p-5h': t('第三方 · 5h', 'Third party · 5h'),
+    '3p-weekly': t('第三方 · 每周', 'Third party · Weekly'),
+    fableWeekly: t('Fable · 每周', 'Fable · Weekly'),
+    opusWeekly: t('Opus · 每周', 'Opus · Weekly'),
+    sonnetWeekly: t('Sonnet · 每周', 'Sonnet · Weekly'),
+    budget: t('预算', 'Budget')
+  }[kind] ?? translateMessage(kind)
 }
 
 function renderInventory() {
@@ -477,25 +560,29 @@ function renderInventory() {
         : q.remaining != null
           ? q.remaining.toFixed(1) + '%'
           : q.status === 'unlimited'
-            ? '无限'
+            ? t('无限', 'Unlimited')
             : q.status === 'disabled'
-              ? '停用'
-              : '未知'
+              ? t('停用', 'Disabled')
+              : t('未知', 'Unknown')
       const pInfo = pricing?.pools?.[name]
       const pricingLine = pInfo
-        ? `<div class="tiny">${html(pInfo.tierLabel)} · 折算 ${(pInfo.factor * 100).toFixed(2)}%${pInfo.weeklyApiEquivUSD ? ' · 周等效 $' + Math.round(pInfo.weeklyApiEquivUSD) : ''} · ${html(pricingSourceLabel(pInfo.source, pInfo.observedPct))}</div>`
+        ? `<div class="tiny">${html(translateMessage(pInfo.tierLabel))} · ${t('折算', 'Rate')} ${priceFactor(pInfo)} · ${html(pricingSourceLabel(pInfo.source, pInfo.observedPct))}</div>`
         : ''
       const windows = q.windows
         .map(
           (w) =>
-            `<div class="tiny">${html(w.source)} · ${html(w.kind)} · ${w.remaining.toFixed(1)}%${w.resetAt ? ' · ' + html(new Date(w.resetAt).toLocaleString()) : ''}</div>`
+            `<div class="tiny">${html(translateMessage(w.source))} · ${html(quotaWindow(w.kind))} · ${w.remaining.toFixed(1)}%${w.resetAt ? ' · ' + html(new Date(w.resetAt).toLocaleString(locale)) : ''}</div>`
         )
         .join('')
-      return `<div class="entry"><div class="line"><strong>${html(label(name))}</strong><b>${html(value)}</b></div><div class="tiny">${html(q.source)}${q.reason ? ' · ' + html(q.reason) : ''}</div>${pricingLine}${windows}</div>`
+      return `<div class="entry"><div class="line"><strong>${html(label(name))}</strong><b>${html(value)}</b></div><div class="tiny">${html(translateMessage(q.source))}${q.reason ? ' · ' + html(translateMessage(q.reason)) : ''}</div>${pricingLine}${windows}</div>`
     })
     .join('')
   $('inventory').innerHTML =
-    `<h2>额度与折算</h2>${pools}<h2>模型清单 · ${counts.models}</h2><p class="minor">${counts.agents} 个 harness · ${counts.efforts} 个档位 · ${counts.matched} 个同版模型</p>` +
+    `<h2>${t('额度与折算', 'Quotas and pricing')}</h2>${pools}<h2>${t('模型清单', 'Models')} · ${html(counts.models)}</h2>
+      <p class="minor">${html(t(
+        `${counts.agents} 个 harness · ${counts.efforts} 个档位 · ${counts.matched} 个同版模型`,
+        `Agents ${counts.agents} · Effort levels ${counts.efforts} · Matched models ${counts.matched}`
+      ))}</p>` +
     agents
       .map((a) =>
         summary(
@@ -503,31 +590,31 @@ function renderInventory() {
           a.models
             .map(
               (m) =>
-                `<div class="entry"><strong>${html(m.id)}</strong><div class="tiny">${html(billing(m.billing))} · ${html(label(m.pool))}${m.native ? ' · 原生适配' : ''}${m.pricing ? ' · 折算 ' + (m.pricing.factor * 100).toFixed(2) + '%' : ''}</div><p class="tiny">${html(m.reason ?? '同档 ' + m.measured.map((e) => e ?? '默认').join(' / '))}</p></div>`
+                `<div class="entry"><strong>${html(m.id)}</strong><div class="tiny">${html(billing(m.billing))} · ${html(label(m.pool))}${m.native ? t(' · 原生适配', ' · Native') : ''}${m.pricing ? t(' · 折算 ', ' · Rate ') + (m.pricing.factor * 100).toFixed(2) + '%' : ''}</div><p class="tiny">${html(m.reason ? translateMessage(m.reason) : t('同档 ', 'Measured · ') + m.measured.map(effort).join(' / '))}</p></div>`
             )
             .join('')
         )
       )
       .join('') +
-    `<details id="logDetails"><summary>运行日志（耗时与错误追踪）<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></summary>
-      <div class="actions"><button id="refreshLogs" class="btn" type="button">刷新日志</button><button id="clearLogs" class="btn" type="button">清空日志</button></div>
+    `<details id="logDetails"><summary>${t('运行日志（耗时与错误追踪）', 'Logs · Timing and errors')}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></summary>
+      <div class="actions"><button id="refreshLogs" class="btn" type="button">${t('刷新日志', 'Refresh logs')}</button><button id="clearLogs" class="btn" type="button">${t('清空日志', 'Clear logs')}</button></div>
       <p id="logFile" class="tiny"></p>
-      <pre id="logOutput" class="log-pre">展开后自动读取最近日志…</pre>
+      <pre id="logOutput" class="log-pre">${t('展开后自动读取最近日志…', 'Open to load recent logs…')}</pre>
     </details>`
   renderedInventoryKey = snapshotKey
 
   async function loadLogsView() {
     const out = $('logOutput')
     if (!out) return
-    out.textContent = '读取中…'
+    out.textContent = t('读取中…', 'Loading…')
     try {
       const res = await ask('logs', { limit: 80 })
       if ($('logFile')) $('logFile').textContent = res.file || ''
       out.textContent = res.entries?.length
         ? res.entries.map(formatLogEntry).reverse().join('\n')
-        : '暂无运行日志。'
+        : t('暂无运行日志。', 'No logs yet.')
     } catch {
-      out.textContent = '读取运行日志失败。'
+      out.textContent = t('读取运行日志失败。', 'Could not load logs.')
     }
   }
 
@@ -576,8 +663,8 @@ async function loadGuide() {
     setText('linkSkill', `mkdir -p "$HOME/.agents/skills" &&\nln -s ${quote(skillDir)} "$HOME/.agents/skills/"`)
     setText('batchExample', `printf '%s\\n' '[{"level":"medium","bench":"code"}]' |\nnode ${quote(cliPath)} batch`)
   } catch {
-    setText('linkSkill', '请刷新以读取插件安装路径。')
-    setText('batchExample', '请刷新以读取 CLI 路径。')
+    setText('linkSkill', t('请刷新以读取插件安装路径。', 'Refresh to load the installation path.'))
+    setText('batchExample', t('请刷新以读取 CLI 路径。', 'Refresh to load the CLI path.'))
   }
 }
 
@@ -603,6 +690,10 @@ function applyAnswer(answer) {
   viewCache.set(jobKey(job), answer)
   data = answer
   snapshotKey = epoch + '|' + job.bench + '|' + job.costView
+  renderAnswer()
+}
+
+function renderAnswer() {
   $('loading').hidden = true
   $('ready').hidden = false
   renderViewMenu()
@@ -610,16 +701,24 @@ function applyAnswer(answer) {
   renderChart()
   renderChoices()
   ensureSecondaryTab()
-  setText('issues', data.inventory.issues.join('。'))
+  setText('issues', data.inventory.issues.map((issue) => translateMessage(issue)).join(t('。', ' · ')))
   $('issues').hidden = !data.inventory.issues.length || tab === 'guide'
   setText(
     'stamp',
-    new Date(data.inventory.at).toLocaleTimeString('zh-CN', {
+    new Date(data.inventory.at).toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false
     })
   )
+}
+
+function showLoading() {
+  $('quota').innerHTML = $('inventory').innerHTML = `<p class="minor">${t('正在读取本机数据', 'Loading local data…')}</p>`
+}
+
+function showLoadError() {
+  notice(t('读取失败，请检查 Orca、本机策略和 CLI 后刷新。', 'Could not load data. Check Orca, your local policy and the CLI, then refresh.'), 'warn')
 }
 
 function setSpinning(on) {
@@ -653,7 +752,7 @@ async function load(refresh = false, bypassClientCache = false) {
     $('loading').hidden = false
     $('issues').hidden = true
     $('calHint').hidden = true
-    $('quota').innerHTML = $('inventory').innerHTML = '<p class="minor">正在读取本机数据</p>'
+    showLoading()
   }
   if (!bypassClientCache) notice()
   try {
@@ -688,7 +787,7 @@ async function load(refresh = false, bypassClientCache = false) {
       $('ready').hidden = true
       $('quota').innerHTML = $('inventory').innerHTML = ''
     }
-    notice('读取失败，请检查 Orca、本机策略和 CLI 后刷新。', 'warn')
+    showLoadError()
     reportLog('error', 'ui.previewErr', { bench: job.bench, name: err?.name ?? 'Error' }, performance.now() - t0)
     console.error('Frontier Route preview', err?.name ?? 'Error')
   } finally {
@@ -761,6 +860,38 @@ new ResizeObserver(([entry]) => {
   resizeFrame = requestAnimationFrame(renderChart)
 }).observe($('chart'))
 
+function showMissingHost() {
+  notice(t('请在 Orca 侧栏打开 Frontier Route。', 'Open Frontier Route in the Orca sidebar.'), 'warn')
+}
+
+// The quota form has dependent selects. Restore them in document order before
+// restoring the amount fields they create. No save action runs during a redraw.
+function relocalizeQuota() {
+  const controls = Array.from($('quota').querySelectorAll('select[id], input[id]'))
+  bindView(data)
+  for (const old of controls) {
+    const field = $(old.id)
+    if (!field) continue
+    const key = old.type === 'checkbox' ? 'checked' : 'value'
+    if (field[key] === old[key]) continue
+    field[key] = old[key]
+    field.dispatchEvent(new Event(field.onchange ? 'change' : 'input'))
+  }
+}
+
+onLocaleChange(() => {
+  if (data && renderedQuotaKey && renderedQuotaKey === snapshotKey) relocalizeQuota()
+  else renderedQuotaKey = ''
+  renderedInventoryKey = ''
+  hideTip()
+  notice()
+  if (!bridge) return showMissingHost()
+  if (data) renderAnswer()
+  else if (!$('loading').hidden) showLoading()
+  else if (tab !== 'guide') showLoadError()
+  if (tab === 'guide') void loadGuide()
+})
+
 // 监听 Orca 工作区切换与后台第二阶段快照完成，自动平滑更新，并上报未捕获错误。
 if (bridge) {
   window.addEventListener('error', (ev) => {
@@ -787,4 +918,4 @@ if (bridge) {
     /* 宿主未提供事件时由下次请求同步 */
   }
   void load()
-} else notice('请在 Orca 侧栏打开 Frontier Route。', 'warn')
+} else showMissingHost()
