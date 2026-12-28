@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -6,6 +6,22 @@ import { makeWorker } from './worker.mjs'
 import { fixture, now } from '../test/fixtures.mjs'
 import { writeSnapshot } from '../lib/snapshot.mjs'
 import type { LogEntry, Preview } from './protocol'
+
+test('接入页直接提供同一安装目录下的 CLI 和技能路径，无需扫描模型', async () => {
+  let scans = 0
+  const activate = makeWorker(async () => {
+    scans++
+    return fixture()
+  })
+  const worker = await mountWorker({ default: activate }, { host: mockHost() })
+  const { cliPath, skillDir } = await worker.request('route.guide')
+  assert.equal(cliPath, join(skillDir, '..', '..', 'cli.mjs'))
+  await access(cliPath)
+  await access(join(skillDir, 'SKILL.md'))
+  assert.equal(scans, 0)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
 
 test('面板请求复用 60 秒快照，手动刷新和过期重新发现', async () => {
   let scans = 0
@@ -15,8 +31,6 @@ test('面板请求复用 60 秒快照，手动刷新和过期重新发现', asyn
       scans++
       return fixture({ at: clock })
     },
-    async () => 'offline',
-    undefined,
     () => clock
   )
   const worker = await mountWorker({ default: activate }, { host: mockHost() })
@@ -46,8 +60,6 @@ test('仅允许为已扫描的目录范围写入，并在保存后使缓存失�
       scans++
       return fixture()
     },
-    async () => 'offline',
-    undefined,
     () => now,
     async () => {
       saves++
@@ -70,8 +82,6 @@ test('面板保存编号对应的完整路由，重新读取后按组合首选',
   let saved: unknown = null
   const activate = makeWorker(
     async () => fixture(),
-    async () => 'offline',
-    undefined,
     () => now,
     undefined,
     async (input: unknown) => {
@@ -100,8 +110,6 @@ test('面板保存套餐价格设置与清除校准缓存，操作后刷新快�
       scans++
       return fixture()
     },
-    async () => 'offline',
-    undefined,
     () => now,
     undefined,
     undefined,
@@ -109,7 +117,7 @@ test('面板保存套餐价格设置与清除校准缓存，操作后刷新快�
       pricingSaved = input
       return { revision: 'next' }
     },
-    async (pool: string | null) => {
+    async (pool: string | null = null) => {
       clearedPool = pool
       return { ok: true }
     }
@@ -152,8 +160,6 @@ test('面板通过 Orca 工作区接口将三档点选落盘到项目目录且�
       scans++
       return fixture()
     },
-    async () => 'offline',
-    undefined,
     () => now,
     undefined,
     undefined,
@@ -220,8 +226,6 @@ test('切换周期余量调度开关原地生效，不触发全量重扫', async
       scans++
       return fixture()
     },
-    async () => 'offline',
-    undefined,
     () => now,
     undefined,
     undefined,
@@ -278,8 +282,6 @@ test('空闲回收重启后通过磁盘 SWR 与两阶段刷新秒响应，并记
         if (src === 'both') await phase2Gate
         return fixture({ at: now + (src === 'both' ? 100 : 0) })
       },
-      async () => 'offline',
-      undefined,
       () => now,
       undefined,
       undefined,

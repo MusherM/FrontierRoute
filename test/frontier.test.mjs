@@ -137,7 +137,7 @@ test('费用得分曲线处理 $0、同坐标与弱支配，代表点按经济�
   for (const n of [0, 1, 2, 3]) assert.equal(representatives(curve.slice(0, n)).length, n)
 })
 
-test('MCP、面板和 CLI 共享最多三组组合，候选耗尽后重新求前沿', () => {
+test('面板和 CLI 共享最多三组组合，候选耗尽后重新求前沿', () => {
   const job = { bench: 'general', level: 'routine' }
   const first = plan(state, bench, job, now)
   const p = brief(first)

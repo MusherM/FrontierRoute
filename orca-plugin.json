@@ -37,17 +37,6 @@
         "entry": "panel/index.html",
         "ui": "html"
       }
-    ],
-    "mcpServers": [
-      {
-        "name": "frontier-route",
-        "command": "node",
-        "args": [
-          "--input-type=module",
-          "--eval",
-          "import {readFile} from 'node:fs/promises'; import {homedir} from 'node:os'; import {join} from 'node:path'; try { const {version,entry}=JSON.parse(await readFile(join(homedir(),'.config','frontier-route','active.json'),'utf8')); const url=new URL(entry); if(version!==1||url.protocol!=='file:'||!url.pathname.endsWith('/mcp.mjs')) throw Error(); await (await import(url.href)).serve() } catch { console.error('Frontier Route: 请先在 Orca 插件面板连接本机 MCP。'); process.exitCode=1 }"
-        ]
-      }
     ]
   }
 }

@@ -109,7 +109,7 @@ function renderViewMenu() {
   $('pricingTooltip').innerHTML =
     `<p><strong>套餐折算（默认）</strong>：无限额度计 <strong>$0</strong>；订阅 = 任务 API 成本 × (套餐周费 ÷ 周等效 API 容量) × 模型倍率（有 CodexBar 时按本机实测自动校准，否则回退 pricing.json）；按量 API 计 100% 标价。点位坐标稳定不变。</p>` +
     `<p><strong>API 原价</strong>：官方评测单任务/整套任务总成本（含思考 token 与多轮调用），便于对照官方图。</p>` +
-    `<p><strong>周期余量调度</strong>：独立于图坐标在派发层生效，仅对自动档按周限额余量与重置周期借调（5h 限额仅 &lt;5% 时触发），不改动前沿图。</p>` +
+    `<p>开启<strong>周期余量调度</strong>后，自动档可以临时改用其他订阅。图上保留原推荐。「API 原价」视图暂停这项调度。</p>` +
     poolHtml
 }
 
@@ -303,6 +303,38 @@ function renderCalHint() {
   }
 }
 
+function renderCycle() {
+  const enabled = data.cycleBalance !== false
+  $('cycleToggle').setAttribute('aria-checked', String(enabled))
+  const shifted = tierOrder.filter((tier) => data.tiers[tier]?.cycleShift)
+  let status = '本次试排保留图上的推荐。'
+  let explanation = ''
+  if (!enabled) {
+    status = '已关闭。各档按原推荐试排，仍会检查可用额度。'
+  } else if (data.result.costView === 'api') {
+    status = '当前按 API 原价试排。切回「套餐折算」后生效。'
+  } else if (shifted.length) {
+    status = `本次试排，${shifted.map((t) => levels[t]).join('、')}档改用其他订阅。`
+    explanation = shifted.map((t) => `${levels[t]}档 · ${data.tiers[t].cycleShift.reason}`).join('\n')
+  } else {
+    const entries = Object.values(data.tiers).filter((e) => e.route)
+    if (!entries.length) status = '暂无可用模型，请先检查额度。'
+    else if (entries.every((e) => e.source === 'project')) status = '可用档位均由项目指定，本次保留指定模型。'
+    else {
+      const pools = Object.values(data.cyclePools ?? {}).filter((p) => ['surplus', 'tight'].includes(p.status))
+      if (pools.length) {
+        explanation = pools.map((p) =>
+          `${label(p.pool)} 的${p.windowKind}额度剩 ${p.spotlightRemaining ?? p.remaining}%` +
+          (p.countdown ? `，${p.countdown}后重置` : '') +
+          (p.status === 'surplus' ? '，余量充足。' : '，余量偏紧。')
+        ).join('\n') + '\n本次没有同时满足额度和评分要求的替换方案。'
+      }
+    }
+  }
+  setText('cycleDesc', status)
+  setText('cycleWhy', explanation)
+}
+
 function renderChoices() {
   const { tiers, result, pricing, project } = data
   const hasProject = !!project?.dir
@@ -345,13 +377,9 @@ function renderChoices() {
       let shiftLine = ''
       if (shift?.to) {
         const tp = shift.toPool
-        const winText = [
-          tp?.windowKind ? `${tp.windowKind}剩 ${tp.spotlightRemaining ?? tp.remaining}%` : `剩 ${tp?.remaining}%`,
-          tp?.countdown ? `${tp.countdown}后重置` : ''
-        ]
-          .filter(Boolean)
-          .join('，')
-        shiftLine = `<span class="cycle-shift">${shiftSvg}<span>周期借调 → <strong>${html(shift.to.name)} ${html(shift.to.effort ?? '默认')}</strong>（${html(label(shift.to.pool))} ${html(winText)}）</span></span>`
+        const winText = `${tp.windowKind}额度剩 ${tp.spotlightRemaining ?? tp.remaining}%` +
+          (tp.countdown ? `，${tp.countdown}后重置` : '')
+        shiftLine = `<span class="cycle-shift">${shiftSvg}<span>本次改用 <strong>${html(shift.to.name)} ${html(shift.to.effort ?? '默认')}</strong><br>${html(agentName(shift.to.agent))} · ${shift.to.score.toFixed(1)} 分 · ${cost(shift.to.cost)}/${unit()}<br>${html(winText)}</span></span>`
       }
       const body = r
         ? `<span class="info"><span class="name">${html(r.name)}<span class="tag">${html(r.effort ?? '默认')}</span>${sourceBadge}</span>
@@ -373,25 +401,13 @@ function renderChoices() {
     })
     .join('')
 
-  const cycleOn = data.cycleBalance !== false
-  $('cycleToggle').setAttribute('aria-checked', String(cycleOn))
-  const poolStates = Object.values(data.cyclePools ?? {})
-  const surplus = poolStates.filter((p) => p.status === 'surplus')
-  const tight = poolStates.filter((p) => p.status === 'tight')
-  const cycleDescText = !cycleOn
-    ? '已关闭：派发严格按上方固定三档基准执行。'
-    : surplus.length
-      ? `仅自动档参与，项目指定严格锁定 · 检测到 ${surplus.map((p) => label(p.pool) + ' ' + (p.windowKind ? p.windowKind + '剩 ' : '剩 ') + (p.spotlightRemaining ?? p.remaining) + '%' + (p.countdown ? '（' + p.countdown + '重置）' : '')).join('、')} 富余。`
-      : tight.length
-        ? `仅自动档参与，项目指定严格锁定 · ${tight.map((p) => label(p.pool) + ' 剩 ' + p.remaining + '%').join('、')} 偏紧。`
-        : '仅自动档参与，项目指定严格锁定；各订阅池周期均衡，不改动前沿图。'
-  setText('cycleDesc', cycleDescText)
+  renderCycle()
 
   const argsBlocks = tierOrder
     .map((t) => {
       const e = tiers[t]
       const cmd = e?.args?.length ? e.args.join(' ') : '(暂缓: ' + (e?.reason ?? '无可用路线') + ')'
-      return `${levels[t]} (${t})${e?.cycleShift ? ' [周期借调]' : ''}: ${cmd}`
+      return `${levels[t]} (${t})${e?.cycleShift ? ' [本次改用]' : ''}  ${cmd}`
     })
     .join('\n')
 
@@ -403,7 +419,7 @@ function renderChoices() {
     .join('')
 
   const explanation = `<p class="minor">上方帕累托前沿按静态价格口径（默认套餐折算）绘制，点位固定不变。三档严格满足 <strong>简单 ≤ 中等 ≤ 困难</strong>（费用与得分同步单调）。</p>
-    <p class="minor">手动点选后写入当前项目根目录的 <code>.frontier-route.json</code>，<strong>项目指定档严格锁定</strong>（仅在额度耗尽时回退）。开启「周期余量调度」时，未手动锁定的自动档只参考周限额（5h 限额仅 &lt;5% 时触发）在派发阶段借调同水平订阅池，但不改变前沿图坐标。</p>
+    <p class="minor">手动点选后写入当前项目根目录的 <code>.frontier-route.json</code>。指定模型可用时，周期余量调度会保留该选择。若额度不足，路由器仍会在相邻档位范围内寻找可用模型。</p>
     <p class="minor">当前口径为「${html(viewNames[result.costView] ?? '套餐折算价')}」，评测快照 ${result.snapshot}，套餐先验 ${html(pricing?.date ?? '')}。</p>`
 
   $('evidence').innerHTML =
@@ -443,7 +459,7 @@ $('cycleToggle').onclick = async () => {
     await ask('pricing', { revision: data.policy.revision, cycleBalance: next })
     viewCache.clear()
     await load(false, true)
-    notice(next ? '已开启周期余量调度（仅作用于自动档，前沿图保持固定）。' : '已关闭周期余量调度，派发严格按固定三档执行。', 'ok')
+    notice(next ? '已开启周期余量调度，自动档会在派发前比较各订阅的余量。' : '已关闭周期余量调度，按图上的推荐试排。', 'ok')
   } catch {
     notice('切换周期余量调度失败，请刷新后重试。', 'warn')
   } finally {
@@ -547,32 +563,21 @@ function paintTab() {
     else b.removeAttribute('aria-current')
     $(b.dataset.tab).hidden = !current
   }
-  $('issues').hidden = !data?.inventory.issues.length || tab === 'connect'
+  $('issues').hidden = !data?.inventory.issues.length || tab === 'guide'
   if (tab === 'plan') renderChart()
-  else if (tab === 'connect') void connection()
+  else if (tab === 'guide') void loadGuide()
   else ensureSecondaryTab()
 }
 
-async function connection(enable) {
-  const root = $('connect')
+async function loadGuide() {
+  const quote = (path) => "'" + path.replaceAll("'", "'\\''") + "'"
   try {
-    const { status } = await ask(
-      enable === undefined ? 'connection' : 'connect',
-      enable === undefined ? {} : { enable }
-    )
-    const on = status === 'connected'
-    root.innerHTML = `<h2>协调器接入</h2><p class="minor">${on ? '本机 MCP 入口已登记。' : status === 'conflict' ? '已有其他安装登记，请先从原安装断开。' : '连接以使用只读选模工具。'}</p>
-      <button class="btn ${on ? '' : 'primary'}" id="toggle" ${status === 'conflict' ? 'disabled' : ''}>${on ? '断开本机入口' : '连接本机 MCP'}</button>
-      <p class="tiny">连接将当前插件路径写入 ~/.config/frontier-route/active.json，断开会移除这条记录。</p>
-      <h3>协调器使用方式</h3><p class="minor">在 Orca 的 MCP 设置中确认已启用 frontier-route。新会话按难度传 easy / medium / hard（兼容 routine），自动读取项目 .frontier-route.json 或按用户侧前沿三档返回启动参数。</p>
-      <pre>{"jobs":[{"level":"easy","bench":"code"},{"level":"hard","bench":"code"}]}</pre>
-      <h3>项目编排指引</h3><p class="minor">简单改动直接完成，有依赖或冲突的任务串行。将每批独立任务按优先级传给 frontier_plan，带上用户指定项和预检排除项。仅将 worker 决策的 args 逐项交给 orchestration worker-start。hold 等待条件满足。</p>`
-    $('toggle').onclick = () => {
-      $('toggle').disabled = true
-      void connection(!on)
-    }
+    const { cliPath, skillDir } = await ask('guide')
+    setText('linkSkill', `mkdir -p "$HOME/.agents/skills" &&\nln -s ${quote(skillDir)} "$HOME/.agents/skills/"`)
+    setText('batchExample', `printf '%s\\n' '[{"level":"medium","bench":"code"}]' |\nnode ${quote(cliPath)} batch`)
   } catch {
-    root.innerHTML = '<p class="warn">无法更新 MCP 入口，请检查安装和权限。</p>'
+    setText('linkSkill', '请刷新以读取插件安装路径。')
+    setText('batchExample', '请刷新以读取 CLI 路径。')
   }
 }
 
@@ -606,7 +611,7 @@ function applyAnswer(answer) {
   renderChoices()
   ensureSecondaryTab()
   setText('issues', data.inventory.issues.join('。'))
-  $('issues').hidden = !data.inventory.issues.length || tab === 'connect'
+  $('issues').hidden = !data.inventory.issues.length || tab === 'guide'
   setText(
     'stamp',
     new Date(data.inventory.at).toLocaleTimeString('zh-CN', {
@@ -743,7 +748,7 @@ for (const b of document.querySelectorAll('[data-suite]'))
     void load()
   }
 $('refresh').onclick = () => {
-  if (tab === 'connect') void connection()
+  if (tab === 'guide') void loadGuide()
   else void load(true)
 }
 let prior = 0,

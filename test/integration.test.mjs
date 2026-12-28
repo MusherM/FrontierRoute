@@ -1,15 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { Readable, Writable, PassThrough } from 'node:stream'
+import { PassThrough } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { bench, scan, readJSON } from '../lib/local.mjs'
 import { dispatch } from '../lib/dispatch.mjs'
-import { connection, setConnection } from '../lib/connection.mjs'
-import { handler, serve } from '../mcp.mjs'
 import { plan } from '../lib/router.mjs'
 import { groups, now, fixture, snapshot, custom } from './fixtures.mjs'
 
@@ -114,122 +112,126 @@ test('worker 任务经过 stdin 原样传输，未知回执不重发，拒绝非
   assert.equal(calls, 2)
 })
 
-const init = {
-  jsonrpc: '2.0',
-  id: 1,
-  method: 'initialize',
-  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }
-}
-const ready = { jsonrpc: '2.0', method: 'notifications/initialized' }
-const list = { jsonrpc: '2.0', id: 2, method: 'tools/list' }
-const invoke = (jobs) => ({
-  jsonrpc: '2.0',
-  id: 3,
-  method: 'tools/call',
-  params: { name: 'frontier_plan', arguments: { jobs } }
-})
-test('MCP 只暴露一个只读批量路由工具，拒绝任意额外参数', async () => {
-  let scans = 0
-  const handle = handler(async () => {
-    scans++
-    return fixture({ config: custom, at: Date.now(), dashboard: snapshot(90, 80, Date.now()) })
-  })
-  assert.equal((await handle(list)).error.code, -32002)
-  assert.equal((await handle(init)).result.protocolVersion, '2025-11-25')
-  assert.equal(await handle(ready), null)
-  const tools = (await handle(list)).result.tools
-  assert.deepEqual(
-    tools.map((t) => t.name),
-    ['frontier_plan']
-  )
-  assert.equal(tools[0].annotations.readOnlyHint, true)
-  const job = { level: 'routine', bench: 'code', mode: 'rules' }
-  for (const invalid of [
-    [],
-    [{}],
-    [{ ...job, spec: 'secret' }],
-    [{ ...job, command: 'no' }],
-    Array(33).fill(job)
-  ]) {
-    assert.equal((await handle(invoke(invalid))).error.code, -32602)
+const job = { level: 'medium', bench: 'code' }
+const pick = { agent: 'pi', model: 'gateway/MiniMax-M4', effort: 'max' }
+
+async function cliFixture(t, { skill = false } = {}) {
+  const home = await mkdtemp(join(tmpdir(), 'frontier-cli-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const root = join(import.meta.dirname, '..')
+  let cli = join(root, 'cli.mjs')
+  if (skill) {
+    const skills = join(home, '.agents', 'skills')
+    await mkdir(skills, { recursive: true })
+    const link = join(skills, 'frontier-route')
+    await symlink(join(root, 'skills', 'frontier-route'), link, 'junction')
+    cli = join(link, 'scripts', 'cli.mjs')
   }
-  assert.equal(scans, 0)
-  const answer = await handle(
-    invoke([job, { level: 'hard', bench: 'code' }, { level: 'direct', bench: 'general' }])
-  )
-  assert.equal(scans, 1)
-  assert.deepEqual(
-    answer.result.structuredContent.plans.map((p) => p.decision),
-    ['worker', 'worker', 'direct']
-  )
-  assert.equal(answer.result.structuredContent.plans[0].route.pool, 'unlimited')
-  assert.equal(answer.result.structuredContent.plans[1].route.pool, 'codex')
-})
+  const project = join(home, 'test project')
+  const cwd = join(project, 'src')
+  const config = join(home, '.config', 'frontier-route')
+  await mkdir(cwd, { recursive: true })
+  await mkdir(config, { recursive: true })
+  await writeFile(join(config, 'policy.json'), JSON.stringify({ bindings: { pi: 'unlimited' } }))
+  await writeFile(join(project, '.frontier-route.json'), JSON.stringify({ tiers: { code: { medium: pick } } }))
 
-test('MCP 错误响应中不携带供应商响应或凭证', async () => {
-  const handle = handler(async () => {
-    throw new Error('secret')
-  })
-  await handle(init)
-  const resp = await handle(invoke([{ level: 'hard', bench: 'code' }]))
-  assert.equal(resp.result.isError, true)
-  assert.ok(!JSON.stringify(resp).includes('secret'))
-})
+  // 让 Node 在临时工作区执行对应子命令的模拟脚本，隔离真实 Orca 和用户账号。
+  await writeFile(join(cwd, 'agent'), `
+    const installed = process.argv[2] === 'installed'
+    if (installed) require('node:fs').appendFileSync('scans', '1')
+    const result = installed ? { agents: [{ id: 'pi' }] } : ${JSON.stringify(groups)}
+    console.log(JSON.stringify({ ok: true, result }))
+  `)
+  await writeFile(join(cwd, 'account'), `console.log('{"ok":true,"result":{}}')`)
+  await writeFile(join(cwd, 'orchestration'), `
+    const fs = require('node:fs')
+    fs.appendFileSync('received', fs.readFileSync(0))
+    const result = { ...${JSON.stringify(pick)}, state: 'ready', dispatchId: 'd', taskId: 't', runId: 'r' }
+    console.log(JSON.stringify({ ok: true, result }))
+  `)
 
-test('stdio 可从无效 JSON 恢复，每次请求只有一行结果', async () => {
-  let output = ''
-  const input = Readable.from([
-    'bad\n',
-    JSON.stringify(init) + '\n',
-    JSON.stringify(ready) + '\n',
-    JSON.stringify(list) + '\n'
-  ])
-  await serve(
-    input,
-    new Writable({
-      write(chunk, encoding, callback) {
-        output += chunk
-        callback()
-      }
+  function run(args, input = '', expected = 0) {
+    const proc = spawnSync(process.execPath, [cli, ...args, '--source', 'orca'], {
+      cwd,
+      env: { HOME: home, USERPROFILE: home, ORCA_CLI_COMMAND: process.execPath, PATH: cwd },
+      encoding: 'utf8',
+      input,
+      timeout: 5000
     })
-  )
-  const replies = output
-    .trim()
-    .split('\n')
-    .map((s) => JSON.parse(s))
-  assert.equal(replies.length, 3)
-  assert.equal(replies[0].error.code, -32700)
-  assert.equal(replies[2].id, 2)
+    assert.ifError(proc.error)
+    assert.equal(proc.status, expected, proc.stderr || args.join(' '))
+    if (expected === 1) {
+      assert.equal(proc.stdout, '')
+      assert.ok(JSON.parse(proc.stderr).error)
+      assert.ok(!proc.stderr.includes('private-value'))
+      return
+    }
+    return JSON.parse(proc.stdout)
+  }
+  return { run, cwd }
+}
+
+test('通过技能链接运行 batch，stdin 和文件输入均沿用调用目录的项目档位', async (t) => {
+  const { run, cwd } = await cliFixture(t, { skill: true })
+  const jobs = JSON.stringify([job, { level: 'direct', bench: 'general' }], null, 2)
+  await writeFile(join(cwd, 'jobs.json'), jobs)
+  const { plans } = run(['batch'], jobs)
+  assert.deepEqual(plans.map((p) => p.decision), ['worker', 'direct'])
+  assert.equal(plans[0].selectionSource, 'project')
+  assert.deepEqual(plans[0].args, ['--agent', pick.agent, '--model', pick.model, '--effort', pick.effort])
+  assert.deepEqual(run(['batch', '--stdin'], jobs.padStart(128 * 1024)).plans, plans)
+  assert.deepEqual(run(['batch', '--file', '-'], jobs).plans, plans)
+  assert.deepEqual(run(['batch', '--file', 'jobs.json'], 'ignored').plans, plans)
+  run(['batch', '--stdin', '--file', 'jobs.json'], jobs, 1)
+  assert.equal(await readFile(join(cwd, 'scans'), 'utf8'), '1111')
+  await assert.rejects(readFile(join(cwd, 'received')), { code: 'ENOENT' })
 })
 
-test('使用临时 HOME 从无关 cwd 启动 manifest 中的 MCP，断开时保护其他安装', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'frontier-test-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  const manifest = JSON.parse(await readFile(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-  const server = manifest.contributes.mcpServers[0]
-  assert.equal(await connection(dir), 'offline')
-  await setConnection(true, dir)
-  assert.equal(await connection(dir), 'connected')
-  const file = join(dir, '.config', 'frontier-route', 'active.json')
-  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o077, 0)
-  const proc = spawnSync(process.execPath, server.args, {
-    env: { ...process.env, HOME: dir, USERPROFILE: dir },
-    cwd: dir,
-    input: [init, ready, list].map((v) => JSON.stringify(v)).join('\n') + '\n',
-    encoding: 'utf8',
-    timeout: 5000
-  })
-  assert.equal(proc.status, 0, proc.stderr)
-  const results = proc.stdout
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-  assert.equal(results.length, 2)
-  assert.equal(results[1].result.tools[0].name, 'frontier_plan')
-  await setConnection(false, dir)
-  assert.equal(await connection(dir), 'offline')
-  await writeFile(file, '{}')
-  await assert.rejects(setConnection(false, dir))
-  await assert.rejects(setConnection(true, dir))
-  assert.equal(await readFile(file, 'utf8'), '{}')
+test('batch 接受 32 项，含暂缓项时仍输出全部决策并退出 2', async (t) => {
+  const { run } = await cliFixture(t)
+  const jobs = [job, { ...job, exclude: ['pi'] }, ...Array(30).fill({ ...job, level: 'direct' })]
+  const { plans } = run(['batch'], JSON.stringify(jobs), 2)
+  assert.equal(plans.length, 32)
+  assert.deepEqual(plans.slice(0, 3).map((p) => p.decision), ['worker', 'hold', 'direct'])
+  assert.deepEqual(plans[1].args, [])
+})
+
+test('batch 在扫描前拒绝损坏、超长或字段不合规的输入，错误不回显任务数据', async (t) => {
+  const { run, cwd } = await cliFixture(t)
+  for (const input of [
+    '',
+    '[private-value',
+    '{}',
+    '[]',
+    '[null]',
+    '[{"bench":"code"}]',
+    '[{"level":"hard"}]',
+    JSON.stringify([job, { ...job, spec: 'private-value' }]),
+    JSON.stringify([{ ...job, level: 'invalid' }]),
+    JSON.stringify(Array(33).fill(job)),
+    ' '.repeat(128 * 1024) + JSON.stringify([job])
+  ]) {
+    run(['batch'], input, 1)
+  }
+  await assert.rejects(readFile(join(cwd, 'scans')), { code: 'ENOENT' })
+})
+
+test('batch 遇到本机清单查询失败时退出 1，隐藏供应商诊断', async (t) => {
+  const { run, cwd } = await cliFixture(t)
+  await writeFile(join(cwd, 'agent'), "console.error('private-value'); process.exitCode = 1")
+  run(['batch'], JSON.stringify([job]), 1)
+})
+
+test('plan 和 start 通过 --spec-file - 读取任务，只有显式启动才原样转交正文', async (t) => {
+  const { run, cwd } = await cliFixture(t)
+  const spec = '实现接口\n$HOME "quoted" $(false)\n'
+  const plan = run(['plan', '--spec-file', '-', '--json'], spec)
+  assert.equal(plan.request.bench, 'code')
+  assert.equal(plan.selectionSource, 'project')
+  run(['start'], spec, 1)
+  run(['start', '--spec-file', '-'], '  \n', 1)
+  run(['plan', '--spec-file', '-'], '中'.repeat(90_000), 1)
+  await assert.rejects(readFile(join(cwd, 'received')), { code: 'ENOENT' })
+  assert.equal(run(['start', '--spec-file', '-'], spec).ok, true)
+  assert.equal(await readFile(join(cwd, 'received'), 'utf8'), spec)
 })

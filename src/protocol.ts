@@ -1,7 +1,6 @@
 export type CostView = 'effective' | 'scarcity' | 'api'
 export type TierKey = 'easy' | 'medium' | 'hard'
 export type Job = { level: string; bench: string; mode: string; costView?: CostView }
-export type LinkState = { status: 'connected' | 'offline' | 'conflict' }
 export type PricingMeta = {
   factor: number
   modelMultiplier: number
@@ -249,7 +248,7 @@ export type LogReportInput = {
 declare module 'orca' {
   interface PluginRequests {
     'route.preview': { input: { job: Job; refresh?: boolean; staleOk?: boolean }; output: Preview }
-    'route.connection': { output: LinkState }
+    'route.guide': { output: { cliPath: string; skillDir: string } }
     'route.projectTier': {
       input: ProjectTierUpdate
       output: { revision: string; file: string; removed: boolean }
@@ -261,10 +260,9 @@ declare module 'orca' {
     'route.bind': { input: Binding; output: { revision: string } }
     'route.pricing': { input: PricingUpdate; output: { revision: string } }
     'route.clearCalibration': { input: { pool?: string | null }; output: { ok: boolean } }
-    'route.connect': { input: { enable: boolean }; output: LinkState }
     'route.log': { input: LogReportInput; output: { ok: boolean } }
-    'route.logs': { input?: { limit?: number }; output: { file: string; entries: LogEntry[] } }
-    'route.clearLogs': { input?: Record<string, never>; output: { ok: boolean } }
+    'route.logs': { input: { limit?: number }; output: { file: string; entries: LogEntry[] } }
+    'route.clearLogs': { input: Record<string, never>; output: { ok: boolean } }
   }
   interface PluginPanelEvents {
     'route.workspaceChanged': { dir: string | null; name: string | null }

@@ -2,7 +2,9 @@
 
 中文：[README_zh.md](README_zh.md)
 
-A local Orca plugin for choosing a harness, exact model ID and reasoning effort before worker dispatch. The sidebar plots the user-side Pareto frontier after converting unlimited routes to `$0`, subscriptions to amortized effective cost (calibrated from local telemetry when available), and pay-as-you-go APIs to their actual rate. The read-only MCP tool `frontier_plan` returns native `worker-start` argument arrays for up to 32 tasks. The CLI provides the same planner, a `calibrate` inspection command, and an explicit `start` command.
+Frontier Route chooses a harness, exact model ID and reasoning effort before dispatching workers in local Orca projects. The sidebar plots the Pareto frontier using unlimited routes, effective subscription costs and metered API prices. The coordinator uses the [`$frontier-route` skill](skills/frontier-route/SKILL.md) to call the CLI and get native `worker-start` arguments for up to 32 jobs per batch.
+
+[Install the skill and sidebar](#install) · [Plan from stdin](#try-it) · [Understand cycle-aware scheduling](#when-does-cycle-aware-scheduling-switch-models)
 
 ## Inspect the frontier & configure three-tier routing
 
@@ -17,18 +19,67 @@ Each benchmark (`综合 / 代码 / 终端 / 推理`) displays **one fixed user-s
   - **Medium (`medium`, alias `routine`) → balanced** (best cost-performance knee)
   - **Hard (`hard`) → quality** (highest available capability)
 - Hovering any point shows a minimal floating label (`model · effort`) near the cursor.
-- To customize a tier for the active project, select one of the **Easy / Medium / Hard** cards and click any in-range eligible point on the chart. Monotonic ordering (`cost` and `score` both satisfy `easy ≤ medium ≤ hard`, allowing adjacent tiers to share a point) is enforced in the chart, worker, and router; out-of-range points are dimmed. Assignments are atomically saved to **`.frontier-route.json`** in the focused project root and automatically picked up by `frontier_plan` and CLI (falling back within neighbor bounds if quota runs out).
+- To customize a tier, select an **Easy / Medium / Hard** card and click an eligible point. The chart, worker and router keep both cost and score in order (`easy ≤ medium ≤ hard`). Adjacent tiers can share a point. Out-of-range points are dimmed. The sidebar saves changes atomically to **`.frontier-route.json`** in the focused project root. The CLI reads this file automatically.
 
-**Cycle-aware quota scheduling (independent of the chart)**:
-- Enabled by default via the **周期余量调度** switch below the tier cards (`pricing.cycleBalance: true`).
-- Keeps chart coordinates and `简` / `中` / `难` badges **completely fixed** while letting **auto tiers** temporarily borrow another finite subscription pool based on **weekly (long-cycle) quotas** (`remaining%` high near weekly reset, or weekly pool tight) — ignoring `5h` / session windows unless a `5h` window drops **below 5%** (emergency rate-limit guard) — subject to strict quality floors (`hard ≥ 97%`, `medium ≥ 95%`, never displacing `$0` unlimited).
-- Project-pinned tiers in `.frontier-route.json` stay **strictly locked** (never substituted unless their quota runs out). When active on an auto tier, the tier card shows an inline `周期借调 → ...` badge without moving anything on the chart.
+## When does cycle-aware scheduling switch models?
+
+**If you have several subscriptions, this setting helps use quota before it resets and saves capacity on plans that are running low.** A reset is when the provider starts a new usage period and refreshes the allowance for that period.
+
+The **周期余量调度** switch below the three tier cards is on by default. Turn it off to follow the chart. To keep just one tier fixed, pin that tier on the chart.
+
+For each job, the planner first chooses a model from the chart and project settings. It then looks for another subscription with substantially more headroom and a model that meets the score requirements. **The switch applies to this job only.** Each account keeps its own quota. The chart, tier badges and project file stay unchanged. The planner checks again for the next job.
+
+### Why use a plan with 86% left before one with 98%?
+
+Suppose you are planning a medium task with two weekly subscriptions.
+
+| Subscription | Weekly quota left | Time to reset | Model score for this task |
+| --- | ---: | ---: | ---: |
+| Codex | 98% | About 6.7 days | 57.6 |
+| Antigravity | 86% | 2 days | 59.1 |
+
+Codex has almost a full week ahead of it. Antigravity has only two days to use its remaining 86%. Running this job on Antigravity helps use that allowance while keeping Codex available for later in the week.
+
+The [same example](test/pricing.test.mjs) gives a different outcome for each tier.
+
+| Tier | Chart pick | This job | Reason |
+| --- | --- | --- | --- |
+| Easy | Pi, unlimited | Keep Pi | Unlimited routes are outside cycle scheduling |
+| Medium | Codex, 57.6 | Use Antigravity, 59.1 | Its quota resets soon and the candidate also scores higher |
+| Hard | Codex, 61.5 | Keep Codex | The same 59.1 score is only 96.1% of the original, below the 97% requirement |
+
+A switch can also **protect a plan that may run out early**. For example, two plans both reset in four days. One has 20% left and the other has 70%. A qualifying model on the second plan can take the job even though the reset dates match.
+
+### Which choices stay in place?
+
+- A switch requires automatic mode and two different, available, metered subscriptions. It skips usable project pins, explicit `agent`, `model` or `effort` constraints, unlimited routes, pay-as-you-go API budgets and the **API 原价** view. Ordinary fallback for unavailable quota works independently.
+- An easy or medium candidate must score at least **95%** of the original model's benchmark score. Hard requires **97%**. Medium must also reach the easy baseline, and hard must reach the medium baseline. Using available quota can mean a higher effective cost or a slightly lower score.
+- The card's **本次改用** line and the launch arguments show this job's choice. The CLI returns it in `route` and `args`. A switch also includes the chart pick in `baseRoute` and an explanation in `cycleShift.reason`.
+- To compare results, run the same `plan` twice, adding `--no-cycle-balance` the second time. For an individual batch item, set `"cycleBalance": false`. The sidebar switch saves the local `pricing.cycleBalance` setting across projects using that profile.
+
+<details>
+<summary>Calculation rules and the role of the five-hour limit</summary>
+
+Pressure is estimated as **fraction of time left ÷ fraction of quota left**. A value near 1 means usage is on pace. Lower values indicate more headroom. In the example, Codex is near `(6.7 / 7) / 0.98 ≈ 0.98` and Antigravity is near `(2 / 7) / 0.86 ≈ 0.33`. Either row below can trigger a switch.
+
+| Trigger | Requirements for the other subscription |
+| --- | --- |
+| Quota may go unused | Known reset countdown, at least 25% left, pressure at most 0.65 and at most 72% of the original pressure |
+| Current pressure reaches 1.4 or remaining quota falls to 25% or less | At least 35% left and pressure at most 75% of the original pressure |
+
+- Weekly and monthly windows are evaluated separately. Tighter limits govern when several apply. A window with an unknown reset time is treated as having a full cycle left. Earlier reservations in a batch are deducted first.
+- With a long-term window present, an imminent five-hour reset alone does not trigger a switch. Short-term headroom below 5% triggers protection. The ordinary quota check runs first and, by default, excludes routes at **5% or less** even with scheduling off.
+- Among qualifying candidates, lower pressure takes priority. For similar pressures, the planner favors maintaining or improving the score, then considers effective cost and time.
+
+See [quota and reset timing](lib/pricing.mjs) and [model selection](lib/router.mjs) for the exact calculations.
+
+</details>
 
 ## Install
 
 Requires Orca 1.4.276 or later, a local Orca CLI, and Node.js 22 or later on the host PATH. [CodexBar](https://github.com/steipete/CodexBar) is optional.
 
-Install directly from GitHub or the Orca Community Plugins catalog:
+**For the skill and CLI alone**, clone the repository and go straight to the skill linking commands below. Install the Orca sidebar plugin for charts and visual configuration.
 
 ```sh
 # Install from GitHub (always pinned to the latest vX.Y.Z tag)
@@ -44,13 +95,24 @@ orca plugin inspect .
 orca plugin install .
 ```
 
-1. Review the trusted worker, sidebar and MCP contribution. Run the exact `--approve` command returned by Orca for this version.
-2. Open **Frontier Route** in the right sidebar. Under **接入** choose **连接本机 MCP**. Verify `frontier-route` in Orca MCP settings for the intended coordinator and workspace, then start a fresh coordinator session.
-3. Ask the coordinator to call `frontier_plan` before each batch. A compatible project skill is in [skills/frontier-route](skills/frontier-route/SKILL.md).
+1. Review the trusted worker, sidebar and workspace read access. Run the exact `--approve` command returned by Orca.
+2. Open **Frontier Route** in the right sidebar and run the skill linking command under **接入**. For a local clone on macOS or Linux, you can also run the commands below from the repository root.
+3. Start a new coordinator session in the target project and ask “Use $frontier-route to plan one medium coding task. Show the recommendation only.”
 
-Connecting writes the module URL of that installation to `~/.config/frontier-route/active.json` so Orca can launch it from any directory. Disconnect from the same installation before changing versions or uninstalling. The CLI equivalents `node cli.mjs connect` and `disconnect` bind to the copy where the command runs.
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/frontier-route" "$HOME/.agents/skills/"
+```
+
+Keep the full plugin directory together so the skill can load its CLI. Check the target of any existing skill with the same name. Update the link when the installation path changes. Once linked, you can run this example from any target project.
+
+```sh
+printf '%s\n' '[{"level":"medium","bench":"code"}]' | node "$HOME/.agents/skills/frontier-route/scripts/cli.mjs" batch
+```
 
 ## Try it
+
+Run these examples from the plugin root. Use `--project` to select the target project.
 
 ```sh
 node cli.mjs scan --generic --source orca
@@ -60,20 +122,23 @@ node cli.mjs plan --level easy --bench general --json
 node cli.mjs plan --level medium --bench code --json
 node cli.mjs plan --level hard --bench terminal --no-cycle-balance --exclude claude
 node cli.mjs plan --spec-file task.md --json
+printf '%s\n' 'Implement a simple interface' | node cli.mjs plan --spec-file - --json
 node cli.mjs batch --file jobs.json
 ```
 
 `--level` accepts `easy`, `medium` (alias `routine`), `hard`, or `direct`. `--project PATH` selects the directory whose `.frontier-route.json` applies (defaults to searching upward from cwd). `--cost-view` switches between `effective` (default), `scarcity`, and `api`. `--generic` uses only the shipped defaults. `--config PATH` replaces the user profile with another JSON file. `--source both` combines Orca and CodexBar by default; `orca` uses host data only; `codexbar` explicitly reads the system profile reported by CodexBar. `node cli.mjs calibrate --reset [--pool codex]` clears cached local calibration observations.
 
-MCP input uses this object (`costView` is optional per job). For `batch`, save only the array as `jobs.json`.
+`batch` reads a JSON array from stdin by default. You can also specify `--stdin` or `--file -`. Use `--file jobs.json` for the same array stored in a file. A batch contains 1 to 32 items up to 128 KiB in total. Each job requires `level` and `bench`.
 
-```json
-{"jobs":[{"level":"easy","bench":"general"},{"level":"medium","bench":"terminal","costView":"effective","exclude":["claude"]},{"level":"hard","bench":"code","agent":"codex"},{"level":"direct","bench":"general"}]}
+```sh
+printf '%s\n' '[{"level":"easy","bench":"general"},{"level":"medium","bench":"terminal","exclude":["claude"]},{"level":"hard","bench":"code","agent":"codex"},{"level":"direct","bench":"general"}]' | node cli.mjs batch
 ```
+
+The CLI writes the `plans` array to stdout in input order. Exit code 0 means completion. Code 2 means at least one job is on hold and all decisions are still available. For code 1, check stderr for the error.
 
 - `direct` stays with the coordinator. `hold` preserves constraints for later review. For `worker`, pass `args` as separate arguments to `orca orchestration worker-start` with the task and workspace chosen by the coordinator.
 - `agent`, `model`, and `effort` constrain the choice. Use a full gateway ID to pin a specific route. `exclude` skips specified agents. `minScore` requires measured data for that effort.
-- Only `node cli.mjs start --spec-file task.md --level medium --bench code` starts a worker in the current local worktree, sending the spec via stdin once.
+- Both `plan` and `start` take `--spec-file task.md` or `--spec-file -` (task text from stdin, up to 256 KiB). Explicit level and benchmark options take precedence. Only `start` with a `worker` decision launches a worker in the current local worktree and sends the original text once via stdin.
 
 ## Quotas, subscription pricing and calibration
 
@@ -129,7 +194,7 @@ Units are `USD`, `CNY`, `credits`, `requests`, or `tokens`. Default reserve is 5
 2. Convert each route's benchmark API cost into `effectiveCost` and `scarcityCost`, and evaluate quota availability.
 3. For identical `(model, effort)`, prefer native dedicated harnesses (`codex` for GPT, `claude` for Claude, `dsh` for DeepSeek, `antigravity` for Gemini) whenever the native route has usable subscription/unlimited quota or comparable cost. A non-native gateway takes over when the native route lacks quota, or competes when the native route burns pay-as-you-go API cash while the gateway is strictly cheaper (such as `$0` unlimited).
 4. Filter eligible routes by `score >= floor` and compute the 2D `(cost, score)` Pareto frontier. A `$0` unlimited model anchors the left edge and dominates any paid model at equal or lower score. Keep at most three representatives: economy (lowest cost, including `$0`), balanced (lowest cost reaching `qualityRatio`, or maximum normalized lift over `log1p` cost), and quality (highest score).
-5. Automatic routing maps the three Pareto representatives 1-to-1 to task difficulties (`easy` → economy, `medium` / `routine` → balanced, `hard` → quality) under strict `easy ≤ medium ≤ hard` monotonicity in both cost and score. Valid overrides in `.frontier-route.json` are strictly locked (falling back within neighbor bounds on quota exhaustion). When `pricing.cycleBalance` is enabled (default), non-pinned auto tiers may borrow an alternative finite subscription with expiring cycle surplus or healthier headroom without degrading quality (`hard ≥ 97%`, `medium ≥ 95%`) or moving the static chart.
+5. Order the three chart picks by both cost and score (`easy ≤ medium ≤ hard`). Use valid project pins from `.frontier-route.json` first and fall back within neighboring tier bounds when a pin becomes unavailable. Apply the cycle-aware scheduling rules above to determine the launch arguments for this job.
 
 | `bench` | Reference | API unit |
 |---|---|---|

@@ -14,7 +14,7 @@ import {
   validateConfig,
   validateProjectConfig
 } from '../lib/policy.mjs'
-import { compare } from '../lib/service.mjs'
+import { compare, planMany } from '../lib/service.mjs'
 import { scan } from '../lib/local.mjs'
 import {
   bundledPricing,
@@ -542,6 +542,30 @@ test('周期余量调度：固定帕累托图不动，仅对自动档借调临�
   assert.equal(locked.tiers.medium.source, 'project')
   assert.equal(locked.tiers.medium.cycleShift, null)
   assert.equal(locked.tiers.medium.dispatchRoute.agent, 'codex')
+})
+
+test('两份订阅同时重置时，批量试排能保护余量偏紧的一方，并保留原推荐供对照', () => {
+  const providers = [
+    row('codex', 20),
+    row('antigravity', 70, 'antigravity-quota-summary-gemini-weekly')
+  ]
+  for (const p of providers) p.windows[0].resetAt = new Date(now + 4 * 86400e3).toISOString()
+  const state = fixture({ config: custom, dashboard: { providers } })
+  const job = { level: 'medium', bench: 'general' }
+  const preview = (options) => planMany(state, [{ ...job, ...options }], now).plans[0]
+  const shifted = preview()
+  assert.equal(shifted.cycleShift.trigger, 'scarcity')
+  assert.equal(shifted.cycleShift.fromPool.remaining, 20)
+  assert.equal(shifted.cycleShift.toPool.remaining, 70)
+  assert.equal(shifted.baseRoute.agent, 'codex')
+  assert.equal(shifted.route.agent, 'antigravity')
+  assert.equal(shifted.args[1], shifted.route.agent)
+  assert.equal(shifted.reason, shifted.cycleShift.reason)
+  for (const options of [{ cycleBalance: false }, { costView: 'api' }, { agent: 'codex' }]) {
+    const original = preview(options)
+    assert.equal(original.cycleShift, undefined)
+    assert.equal(original.route.agent, 'codex')
+  }
 })
 
 test('无用量监控 API（unlimited 池）与自定义路径/单模型价格解耦：支持 $0、折扣和 100% 原价', async (t) => {

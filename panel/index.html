@@ -8,7 +8,7 @@
 </head>
 <body>
 <header><strong>Frontier Route</strong><span id="stamp"></span><button id="refresh" class="icon" aria-label="刷新本机清单和额度" title="刷新本机清单和额度"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M20.6 10A9 9 0 0 0 5 6L3 9m0 0V3m0 6h6m-5.6 5A9 9 0 0 0 19 18l2-3m0 0v6m0-6h-6"/></svg></button></header>
-<nav aria-label="视图"><button data-tab="plan" aria-current="page">试排</button><button data-tab="quota">额度</button><button data-tab="inventory">本机</button><button data-tab="connect">接入</button></nav>
+<nav aria-label="视图"><button data-tab="plan" aria-current="page">试排</button><button data-tab="quota">额度</button><button data-tab="inventory">本机</button><button data-tab="guide">接入</button></nav>
 <main>
 <div id="notice" role="status" hidden></div>
 <section id="plan">
@@ -66,16 +66,43 @@
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6.5A5.2 5.2 0 0 0 3.5 4.7M3 3v2.5h2.5M3 9.5a5.2 5.2 0 0 0 9.5 1.8M13 13v-2.5h-2.5"/></svg>
       <strong>周期余量调度</strong>
     </div>
-    <span id="cycleDesc" class="tiny"></span>
+    <span class="tiny">自动档优先使用重置前可能用不完的额度。</span>
+    <span id="cycleDesc" class="tiny" aria-live="polite"></span>
   </div>
-  <button id="cycleToggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="切换周期余量调度"><span class="switch-knob"></span></button>
+  <button id="cycleToggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="切换周期余量调度" aria-describedby="cycleDesc"><span class="switch-knob"></span></button>
+  <details class="cycle-help">
+    <summary>什么时候会临时换模型？<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></summary>
+    <p id="cycleWhy"></p>
+    <div class="cycle-example">
+      <strong>举个例子，两份订阅都按周重置</strong>
+      <div class="line"><span>订阅 A</span><span>剩 98%</span><span>约 7 天后重置</span></div>
+      <div class="line"><span>订阅 B</span><span>剩 86%</span><span>2 天后重置</span></div>
+      <p>A 的额度还要用近一周，B 两天后就会刷新额度。如果 B 的模型评分达标，这次就优先用 B。</p>
+    </div>
+    <p><strong>如果 A 用得太快呢？</strong> 即使都在 4 天后重置，A 剩 20%、B 剩 70% 时，也可能改用 B。主要看周、月余量能用多久。单凭 5 小时窗口快重置，系统会保留原推荐。</p>
+    <p><strong>评分会降吗？</strong> 可能略降。简单和中等档至少保留原评测分的 95%，困难档至少保留 97%。中等和困难档还须达到低一档的基准分。折算价也可能更高。</p>
+    <p><strong>会改掉我的设置吗？</strong> 每次派发前重新判断，图上推荐和项目配置保持原样。可用的项目指定档、无限额度和按量 API 预算都不参与切换。</p>
+    <p>想固定某一档，在图上指定模型即可。想让所有档位按原推荐试排，可以关闭此开关。</p>
+  </details>
 </div>
 <div id="evidence"></div>
 </div>
 </section>
 <section id="quota" hidden></section>
 <section id="inventory" hidden></section>
-<section id="connect" hidden></section>
+<section id="guide" hidden>
+  <h2>让协调器使用 Skill</h2>
+  <p class="minor">在 macOS 或 Linux 终端运行这组命令，将技能链接到本机技能目录。已有同名技能时，先核对链接目标。</p>
+  <pre id="linkSkill">正在读取插件安装路径</pre>
+  <p class="tiny">插件安装路径变化后，请更新链接。</p>
+  <h3>在新会话中试排</h3>
+  <p class="minor">在目标项目打开协调器，发送以下请求。</p>
+  <pre>使用 $frontier-route 试排一项中等难度的代码任务，只返回分派建议。</pre>
+  <h3>在终端直接调用 CLI</h3>
+  <p class="minor">在目标项目目录运行，CLI 会自动查找 <code>.frontier-route.json</code>。<code>batch</code> 从标准输入读取 JSON 数组，按顺序试排 1 至 32 项任务。</p>
+  <pre id="batchExample">正在读取 CLI 路径</pre>
+  <p class="minor">查看每项的 <code>decision</code>。<code>worker</code> 给出启动参数 <code>args</code>，<code>direct</code> 由协调器完成，<code>hold</code> 暂缓分派。退出码 2 表示有暂缓项，仍可读取完整结果。</p>
+</section>
 <div id="issues" hidden></div>
 </main>
 <script type="module" src="./panel.mjs"></script>

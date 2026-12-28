@@ -1,6 +1,7 @@
 import { bench } from '../lib/local.mjs'
 import { catalogFromOrca, summary } from '../lib/catalog.mjs'
 import { combineQuotas } from '../lib/quota.mjs'
+import { bundledPricing } from '../lib/pricing.mjs'
 
 export const now = Date.parse('2026-12-26T02:00:00Z')
 export function model(id, efforts = ['low', 'medium', 'high', 'xhigh', 'max'], other = {}) {
@@ -81,5 +82,19 @@ export function fixture({ catalog = groups, dashboard = snapshot(), config = {},
   const quotas = combineQuotas(null, dashboard, at)
   for (const key of Object.keys(quotas))
     if (key.startsWith('claude:') && !quotas[key].observed) delete quotas[key]
-  return { at, agents, counts: summary(agents), quotas, issues: [], config, revision: 'test' }
+  return {
+    at,
+    agents,
+    counts: summary(agents),
+    quotas,
+    detectedPlans: {},
+    calibration: {},
+    calibrationStatus: 'prior',
+    calibrationHint: null,
+    pricingCatalog: bundledPricing,
+    project: null,
+    issues: [],
+    config,
+    revision: 'test'
+  }
 }

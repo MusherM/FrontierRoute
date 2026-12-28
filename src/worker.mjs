@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import {
   profile,
   readProjectConfig,
@@ -10,7 +11,6 @@ import { clearCalibration } from '../lib/calibration.mjs'
 import { bindingKeys } from '../lib/quota.mjs'
 import { compare, discover } from '../lib/service.mjs'
 import { canAssignTier, normalize, routeId, tierOrderError } from '../lib/router.mjs'
-import { connection, setConnection } from '../lib/connection.mjs'
 import { clearLogs, createLogger, logPath, readRecentLogs } from '../lib/logger.mjs'
 import { readSnapshot, writeSnapshot } from '../lib/snapshot.mjs'
 import { bundledPricing } from '../lib/pricing.mjs'
@@ -43,8 +43,6 @@ async function resolveLocalWorkspace(orca) {
 // 避免 Orca 空闲回收 worker 后再次切换基准卡死，并向 orca plugin logs 与本地滚动日志写入脱敏诊断事件。
 export function makeWorker(
   collect = discover,
-  getConnection = connection,
-  change = setConnection,
   now = Date.now,
   save = updateBinding,
   savePick = updatePick,
@@ -52,7 +50,7 @@ export function makeWorker(
   resetCal = clearCalibration,
   saveProject = updateProjectTiers,
   loadProject = readProjectConfig,
-  runtimeOpts = null
+  runtimeOpts = {}
 ) {
   return function activate(orca) {
     const isRealRuntime = collect === discover
@@ -511,12 +509,10 @@ export function makeWorker(
       return { ok: true }
     })
 
-    orca.panels.handle('route.connection', async () => ({ status: await getConnection() }))
-    orca.panels.handle('route.connect', async (input) => {
-      if (typeof input?.enable !== 'boolean') throw new Error('请选择连接或断开')
-      logger.info('mcp.connect', { enable: input.enable })
-      return change(input.enable)
-    })
+    orca.panels.handle('route.guide', async () => ({
+      cliPath: fileURLToPath(new URL('../cli.mjs', import.meta.url)),
+      skillDir: fileURLToPath(new URL('../skills/frontier-route', import.meta.url))
+    }))
   }
 }
 export default makeWorker()
